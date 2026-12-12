@@ -76,6 +76,25 @@ Range: `5c57861..upstream/main` (`d3627de`) — 5 commits. Nothing applicable.
 Recorded with `git merge -s ours upstream/main` (see below).
 
 
+## 2026-12-12 sync session
+
+Range: `d4f78de..upstream/main` (`e7ec810`) — 10 commits. Nothing applicable.
+
+| # | SHA | Status | Description | Notes |
+|---|-----|--------|-------------|-------|
+| 1 | `a56f582` | `[-]` | chore: bump softprops/action-gh-release from 3.0.3 to 3.0.4 (#627) | CI dep — upstream's `archive.yml`/`tauri*.yml` |
+| 2 | `22847bb` | `[-]` | chore: bump amannn/action-semantic-pull-request from 6.1.1 to 6.1.2 (#628) | CI dep — upstream's `pr-title.yml` |
+| 3 | `0248755` | `[-]` | chore: bump amannn/action-semantic-pull-request from 6.1.2 to 6.1.4 (#630) | CI dep |
+| 4 | `eab1ea6` | `[-]` | chore: Release v5.0.0 (#631) | Release stamp |
+| 5 | `03825c6` | `[-]` | fix: windows aarch64 build failing due to missing quote (#632) | Upstream's `tauri.yml` only. Checked ours: `build.yml`'s `windows-aarch64` Move-Item lines are quoted, and `release-update` already needs `windows-aarch64` |
+| 6 | `a93af5d` | `[-]` | chore: Release v5.0.1 (#633) | Release stamp |
+| 7 | `27049ac` | `[-]` | chore: Add permissions for pull request read access | Upstream's `pr-title.yml` |
+| 8 | `0155989` | `[-]` | chore: bump actions/setup-node from 7.1.0 to 7.2.0 (#634) | CI dep |
+| 9 | `8c792f0` | `[-]` | chore: bump softprops/action-gh-release from 3.0.4 to 3.0.5 (#635) | CI dep |
+| 10 | `e7ec810` | `[-]` | chore: Release v5.0.2 (#636) | Release stamp — **START HERE next sync** |
+
+Recorded with `git merge -s ours upstream/main`.
+
 ## 2026-11-10 sync session
 
 Range: `5880060..upstream/main` (`d4f78de`) — 5 commits.
@@ -86,7 +105,7 @@ Range: `5880060..upstream/main` (`d4f78de`) — 5 commits.
 | 2 | `f07b917` | `[-]` | chore: bump actions/upload-artifact from 7.0.1 to 7.0.2 (#621) | CI dep |
 | 3 | `4f2944a` | `[~]` | feat: Add Windows arm64 build support (#615) | Our `5261509`: a `windows-aarch64` job in our `build.yml` (not upstream's `tauri*.yml`/`test.yml`), arch-specific asset matching in `release.mjs`, NSIS priming shared via `.github/actions/prime-nsis`, README row. Not taken: the no-updater build and the scoop change, which we do not ship |
 | 4 | `c9ba7f3` | `[-]` | chore: bump actions/setup-node from 7.0.0 to 7.1.0 (#625) | CI dep |
-| 5 | `d4f78de` | `[-]` | chore: bump softprops/action-gh-release from 3.0.2 to 3.0.3 (#624) | CI dep — **START HERE next sync** |
+| 5 | `d4f78de` | `[-]` | chore: bump softprops/action-gh-release from 3.0.2 to 3.0.3 (#624) | CI dep |
 
 Recorded with `git merge -s ours upstream/main`.
 
@@ -170,7 +189,7 @@ free here — syncs are driven by the START HERE marker below and applied with
 git fetch upstream
 
 # 2. Check what's new since the "START HERE" marker above
-git log --oneline 5880060..upstream/main --reverse
+git log --oneline e7ec810..upstream/main --reverse
 
 # 3. Triage against the "Why so much is skipped" table — most upstream churn
 #    lands on CI/updater/versioning subsystems we replaced wholesale.
