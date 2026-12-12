@@ -5,15 +5,29 @@ the evidence behind each one. The point of this file is that the next person to
 see the alert — or the next agent — does not have to re-derive the answer, and
 does not "fix" it by pinning something that breaks the build.
 
-**Re-check whenever Tauri publishes a minor release.** Both entries below are
-waiting on the same thing: Tauri's Linux stack moving off gtk-rs 0.18.
-
 ## Currently dismissed
 
-| Alert | Package | Severity | Reason | Waiting on |
+None. Both entries below were resolved on 12.12.2026 by moving to `tauri`
+2.13.0, which put the Linux stack on gtk-rs 0.19+ (`webkit2gtk` 3, `glib`
+0.22). `cargo-audit` on that lock reports no vulnerabilities; four
+"unmaintained" warnings remain (`chrono`, `zbus_names`, `zvariant`,
+`zvariant_derive`), all transitive with no maintained replacement upstream.
+
+Moving required `webkit2gtk = "=3.1.0"` in `Cargo.toml` (the old `=2.0.2` pin
+links `gdk-3` through gdk-sys 0.18, and only one crate may link a native
+library), plus `tauri = "2.13"` and `tauri-build = "2.8"`: cargo would not move
+`tauri`, `tauri-plugin` and `tauri-utils` together from the old lock on its own,
+because each locked entry pinned the others with `~2.x` ranges.
+
+The `@tauri-apps/api` and plugin packages in `cinny/` must stay on the same
+minor as the Rust crates, or the Tauri CLI refuses to build.
+
+## Resolved (kept for the record)
+
+| Alert | Package | Severity | Was | Resolved by |
 |---|---|---|---|---|
-| #3 | `rand 0.7.3` (GHSA-cq8v-f236-94qc) | low | not used | nothing — not shipped |
-| #1 | `glib 0.18.5` (GHSA-wrw7-89jp-8q8g) | medium | tolerable risk | Tauri → gtk-rs 0.20 |
+| #3 | `rand 0.7.3` (GHSA-cq8v-f236-94qc) | low | dismissed, build-time only | gone from the graph (only `rand 0.10` remains) |
+| #1 | `glib 0.18.5` (GHSA-wrw7-89jp-8q8g) | medium | dismissed, no patched 0.18.x | `glib 0.22.11` via tauri 2.13 |
 
 ### `rand 0.7.3` — build-time only, not in any binary
 
@@ -71,7 +85,7 @@ string array.
 Forcing it with `[patch.crates-io]` was rejected: `glib 0.20` is an API break
 for gtk-rs 0.18, so it trades a latent crash for a build that does not compile.
 
-## When re-checking
+## When re-checking (historical: how the glib wait was tracked)
 
 ```console
 $ cd src-tauri
