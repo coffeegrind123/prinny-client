@@ -104,13 +104,57 @@ const evaluate = async (cdp, expression) => {
   return res.result?.result?.value;
 };
 
+/**
+ * US-layout punctuation: char -> [code, windowsVirtualKeyCode, shifted].
+ * The virtual key code must be the key's own, never the char code: '.' is 46,
+ * which Chrome takes as VK_DELETE and inserts nothing; '-' (45) is Insert, and
+ * '(' '&' '%' "'" '$' '#' '!' '"' land on the arrows, Home, End and Page keys.
+ */
+const PUNCT_KEYS = {
+  ' ': ['Space', 32, false],
+  '.': ['Period', 190, false], '>': ['Period', 190, true],
+  ',': ['Comma', 188, false], '<': ['Comma', 188, true],
+  '-': ['Minus', 189, false], '_': ['Minus', 189, true],
+  '=': ['Equal', 187, false], '+': ['Equal', 187, true],
+  '/': ['Slash', 191, false], '?': ['Slash', 191, true],
+  ';': ['Semicolon', 186, false], ':': ['Semicolon', 186, true],
+  "'": ['Quote', 222, false], '"': ['Quote', 222, true],
+  '[': ['BracketLeft', 219, false], '{': ['BracketLeft', 219, true],
+  ']': ['BracketRight', 221, false], '}': ['BracketRight', 221, true],
+  '\\': ['Backslash', 220, false], '|': ['Backslash', 220, true],
+  '`': ['Backquote', 192, false], '~': ['Backquote', 192, true],
+};
+const SHIFTED_DIGITS = ')!@#$%^&*(';
+
+const charKey = (ch) => {
+  if (/[a-z]/i.test(ch)) {
+    return { code: `Key${ch.toUpperCase()}`, keyCode: ch.toUpperCase().charCodeAt(0), shift: ch !== ch.toLowerCase() };
+  }
+  if (/[0-9]/.test(ch)) {
+    return { code: `Digit${ch}`, keyCode: ch.charCodeAt(0), shift: false };
+  }
+  const digit = SHIFTED_DIGITS.indexOf(ch);
+  if (digit >= 0) {
+    return { code: `Digit${digit}`, keyCode: 48 + digit, shift: true };
+  }
+  const punct = PUNCT_KEYS[ch];
+  if (punct) {
+    return { code: punct[0], keyCode: punct[1], shift: punct[2] };
+  }
+  // Anything else (emoji, accented letters) has no key of its own: send the
+  // text with no key code, so Chrome cannot read it as some control key.
+  return { code: '', keyCode: 0, shift: false };
+};
+
 const pressChar = async (cdp, ch) => {
-  let code = '';
-  if (/[a-z]/i.test(ch)) code = `Key${ch.toUpperCase()}`;
-  else if (/[0-9]/.test(ch)) code = `Digit${ch}`;
-  else if (ch === ' ') code = 'Space';
-  const keyCode = /[a-z]/i.test(ch) ? ch.toUpperCase().charCodeAt(0) : ch.charCodeAt(0);
-  const base = { key: ch, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode };
+  const { code, keyCode, shift } = charKey(ch);
+  const base = {
+    key: ch,
+    code,
+    windowsVirtualKeyCode: keyCode,
+    nativeVirtualKeyCode: keyCode,
+    modifiers: shift ? MODIFIER_BITS.shift : 0,
+  };
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', text: ch, unmodifiedText: ch, ...base });
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
 };
