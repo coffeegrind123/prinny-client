@@ -16,7 +16,7 @@
  *   cdp.mjs type <text> [delayMs]    one real keyDown/keyUp pair per character
  *   cdp.mjs key <Name>...            Enter Escape Tab Backspace Delete Arrow* Home End
  *   cdp.mjs chord <mods+key>         e.g. ctrl+k, ctrl+shift+e, ctrl+shift+/ (trusted)
- *   cdp.mjs click <css>              trusted click at the element's centre
+ *   cdp.mjs click <css>              trusted click at the element's centre, scrolled into view if off-screen
  *   cdp.mjs clickxy <x> <y>
  *   cdp.mjs wheel <x> <y> <dy>
  *   cdp.mjs hover <css>              move the pointer onto the element
@@ -230,10 +230,25 @@ const centreOf = async (cdp, selector) => {
   const pos = await evaluate(
     cdp,
     `(() => { const el = document.querySelector(${JSON.stringify(selector)});
-      if (!el) return null; const r = el.getBoundingClientRect();
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`,
+      if (!el) return null;
+      // A point outside the viewport hits nothing, and the click is silently
+      // lost. Bring the element in first, but leave one already in view where
+      // it is, so a test of layout under the pointer is not disturbed.
+      let r = el.getBoundingClientRect();
+      const cy = r.y + r.height / 2, cx = r.x + r.width / 2;
+      if (cy < 0 || cy > innerHeight || cx < 0 || cx > innerWidth) {
+        el.scrollIntoView({ block: 'center', inline: 'center' });
+        r = el.getBoundingClientRect();
+      }
+      const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      const hit = document.elementFromPoint(x, y);
+      return { x, y, covered: !!hit && hit !== el && !el.contains(hit) ? hit.outerHTML.slice(0, 120) : null };
+    })()`,
   );
   if (!pos) throw new Error(`no element matches ${selector}`);
+  if (pos.covered) {
+    process.stderr.write(`warning: ${selector} is covered at its centre by ${pos.covered}\n`);
+  }
   return pos;
 };
 

@@ -126,6 +126,38 @@ as on any modern homeserver. That path is where the unnamed-download bug lived.
 After seeding, reload the page (`cdp.mjs reload`) so the client picks up the
 events straight away.
 
+## Registration (Synapse + mailpit)
+
+Conduit has no registration tokens and no email, so sign-up runs against
+Synapse, with mailpit catching the mail. `scripts/live-test/synapse.sh` owns
+all three containers:
+
+```bash
+scripts/live-test/synapse.sh up              # mailpit, Synapse, Caddy TLS proxy on :8240
+scripts/live-test/synapse.sh token goodtoken # 5-use registration token
+```
+
+The client only talks https to a homeserver (`autoDiscovery` in `cs-api.ts`),
+so Caddy fronts Synapse with its own internal CA. Chrome rejects that
+certificate until you accept it once per `up` from scratch (a new volume means
+a new CA, and the old exception no longer applies): `navigate` to
+`https://host.docker.internal:8240/_matrix/client/versions`, then
+`CDP_PAGE=8240 node scripts/live-test/cdp.mjs type thisisunsafe`. After that,
+open `http://127.0.0.1:5199/#/register/host.docker.internal:8240`.
+
+The flow is token + email. mailpit accepts only `@example.com` recipients;
+any other address is refused at SMTP, which Synapse answers with a bare
+500 `M_UNKNOWN`: the path the client words as a likely typo. `synapse.sh link`
+opens the verification link in the newest mail (`synapse.sh mails` lists
+them), which is what the email stage's poll is waiting for.
+
+Check results server-side, not on screen: count `POST .../register` lines in
+`docker logs prinny-reg-synapse` before and after a click, and read the new
+user with the admin API (`/_synapse/admin/v2/users/@name:localhost`; the
+admin's password is in the script).
+
+`synapse.sh down` removes the containers, the volume and the network.
+
 ## Recipes that found real bugs
 
 **Emoji picked by keyboard lands at the start** (fixed in `focusEditorDOM`,
@@ -194,6 +226,13 @@ include a control word that starts with an unbound letter (`bazqux`), so that
 server-side. For example, read `m.room.pinned_events` over the API instead of
 trusting what's on screen.
 
+**Register needs two clicks after an email typo** (fixed in `f038f4c`). With a
+typo'd provider in the email field (`dave@gmial.com`) and Register in view,
+click Register straight from the field. The "Did you mean" line appeared on
+blur, which happens at mousedown, and pushed the button 36 px down before
+mouseup: no `POST /register` in Synapse's log. The control is a second click,
+which submits because nothing moves. Measure the button's `y` before and after.
+
 ## Gotchas
 
 | symptom | cause | do this |
@@ -212,6 +251,10 @@ trusting what's on screen.
 | `serve.sh start`: "element-call/dist does not hold element-call-…" | `vite preview` loads `vite.config.js`, which checks the Element Call queue | `PRINNY_ELEMENT_CALL=npm scripts/live-test/serve.sh start`; preview only serves files |
 | serving the CI build (`webapp-release`) shows "Failed to load client configuration file" | that branch ships `config.sample.json` only | copy its `dist/` into `$PRINNY_LIVE_DIR/dist`, then `cp config.sample.json config.json` there |
 | `cdp.mjs`: "no tab whose URL contains :5199" | another session's Chrome answered first | find yours: `curl -s 127.0.0.1:<port>/json \| grep -c 5199` for each `--remote-debugging-port`, then `CDP_PORT=<port>` |
+| `cdp.mjs type` drops `.` or `-`, or moves the caret (before `2a4d246`) | the char code was sent as the virtual key code: `.` = 46 = Delete, `-` = Insert, `( & % '` arrows, `$ #` Home/End | fixed; re-check with a textarea: type every printable ASCII char and compare the value |
+| a click on something below the fold did nothing (before the scroll fix) | the point was outside the viewport | `cdp.mjs click` now scrolls an off-screen target to the centre first, and warns when something else covers its centre |
+| a new build does not show up after `goto` | `goto` to the same page with another `#/…` route does not reload, and the service worker serves the old bundle | `cdp.mjs reload`; check the version in the page footer |
+| a dialog cannot be found by `[role=dialog]` | folds' `Dialog` carries no role | find it by text (`innerText.includes(…)`), tag buttons with `data-t` |
 | `emoji` / other toolbar buttons have no stable selector | icon-only buttons with no label | tag them first with `eval`, e.g. walk up from `[data-slate-editor]` to the container holding the `button[aria-pressed]`s and set `data-t` on the one you want |
 
 ## What this setup cannot do
