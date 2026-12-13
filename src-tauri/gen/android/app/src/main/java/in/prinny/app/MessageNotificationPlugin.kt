@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.os.Build
@@ -36,6 +37,11 @@ class ShowMessageNotificationArgs {
     var notificationId: Int? = null
 }
 
+@InvokeArg
+class SetSuppressedRoomsArgs {
+    var roomIds: Array<String> = arrayOf()
+}
+
 @TauriPlugin
 class MessageNotificationPlugin(private val activity: Activity) : Plugin(activity) {
     companion object {
@@ -56,6 +62,22 @@ class MessageNotificationPlugin(private val activity: Activity) : Plugin(activit
         // arrivals (e.g. via onNewIntent while the app is warm) emit live.
         private var pendingClick: Pair<String, String>? = null
         private var listenerReady = false
+
+        private const val PREFS = "prinny_message_notifications"
+        private const val KEY_SUPPRESSED_ROOMS = "suppressed_rooms"
+
+        /**
+         * Whether the frontend asked for no notifications from this room (an
+         * archived DM). Read by UnifiedPushReceiver, which posts while no
+         * JavaScript runs, so the list lives in SharedPreferences rather than
+         * in memory. An unknown room id is never suppressed.
+         */
+        fun isRoomSuppressed(context: Context, roomId: String?): Boolean {
+            if (roomId == null) return false
+            return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getStringSet(KEY_SUPPRESSED_ROOMS, emptySet())
+                ?.contains(roomId) == true
+        }
 
         fun deliverClick(roomId: String, eventId: String) {
             if (listenerReady) {
@@ -123,6 +145,20 @@ class MessageNotificationPlugin(private val activity: Activity) : Plugin(activit
                 nm.createNotificationChannel(channel)
             }
         }
+    }
+
+    /**
+     * Replaces the set of rooms whose pushes are not shown. The frontend sends
+     * the whole set whenever it changes, so a stale entry cannot outlive it.
+     */
+    @Command
+    fun setSuppressedRooms(invoke: Invoke) {
+        val args = invoke.parseArgs(SetSuppressedRoomsArgs::class.java)
+        activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet(KEY_SUPPRESSED_ROOMS, args.roomIds.toSet())
+            .apply()
+        invoke.resolve()
     }
 
     @Command

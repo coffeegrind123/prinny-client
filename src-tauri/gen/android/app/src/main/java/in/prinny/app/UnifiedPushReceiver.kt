@@ -257,6 +257,14 @@ class UnifiedPushReceiver : MessagingReceiver() {
             return
         }
 
+        // An archived DM: the frontend keeps this list (MessageNotificationPlugin
+        // .setSuppressedRooms). Clearing above still runs for it, so reading the
+        // room elsewhere tidies the shade as usual.
+        if (MessageNotificationPlugin.isRoomSuppressed(context, summary.roomId)) {
+            Log.i(TAG, "Not posting: room is archived")
+            return
+        }
+
         // Carry the room/event through so tapping the notification lands in the
         // right room. MainActivity validates both before using them.
         val launchIntent = Intent(context, MainActivity::class.java).apply {

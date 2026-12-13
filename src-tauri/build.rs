@@ -90,7 +90,13 @@ const ANDROID_PLUGINS: &[AndroidPlugin] = &[
     },
     AndroidPlugin {
         name: "message-notification",
-        commands: &["show", "js_ready", "registerListener", "removeListener"],
+        commands: &[
+            "show",
+            "js_ready",
+            "set_suppressed_rooms",
+            "registerListener",
+            "removeListener",
+        ],
     },
     AndroidPlugin {
         name: "share-target",
