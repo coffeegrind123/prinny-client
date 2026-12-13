@@ -30,7 +30,7 @@ Ranked by (user-visible value ÷ effort), highest first.
 | # | Gap | Effort | Notes |
 |---|-----|--------|-------|
 | 1 | ~~**"Share where I am" on desktop/Android**~~ | S | **Done in code 13.12.2026** (prinny-client `953161e`, cinny `9710736`): Linux one-shot geolocation gate (`src-tauri/src/location.rs`), macOS private `_webView:requestGeolocationPermissionForFrame:decisionHandler:` added to wry's delegate (main frame only) + `NSLocation*` keys, Android `ACCESS_*_LOCATION`. Live shares now wait for a first fix. **Not yet run on a device**: see "Capture-permission plumbing status" |
-| 2 | **Thread list + thread unreads** | M | We have a summary on the root and a thread view (`app/features/room/thread/`). No per-room thread list, no per-thread unread, no Threads Activity Centre (Element 1.12.31 made it cross-room) |
+| 2 | ~~**Thread list + thread unreads**~~ | M | **Done 13.12.2026** (cinny `652abfd`), live-tested on Synapse 1.167 with two users: per-room thread list (All / My, `GET /threads`), per-thread unread badges, thread-scoped receipts, cross-room Threads activity menu, setting `threadRepliesInTimeline` (default on; off = Element behaviour with `thread_id: "main"` receipts). Built without the sdk's `threadSupport` mode — see §C |
 | 3 | **Report room / report user** | S | Only messages are reportable (`Message.tsx:765`). `useReportRoomSupported` already exists, used only for spam invites |
 | 4 | **Bundled link previews in E2EE (MSC4095)** | S/M | Element 1.12.30 sends and reads `com.beeper.linkpreviews` (`utils/messages.ts:253`). We neither send nor read it; encrypted rooms fall back to client-side fetches |
 | 5 | **Remaining slash commands** | S | Missing: `help`, `msg`, `spoiler`, `jumptodate`, `verify`, `devtools`, `addwidget`, `holdcall`/`unholdcall`. Each maps to UI we already have |
@@ -85,16 +85,30 @@ Everything else is enumerated below by area.
 
 Shipped in `b3946e0`: `app/features/room/thread/ThreadSummary.tsx` shows reply count on the root,
 `ThreadView.tsx` opens the thread beside the room (full screen on mobile) with its own composer.
-Thread replies still also appear in the main timeline. Still missing:
 
-- `components/structures/ThreadPanel.tsx` — per-room thread list ("My threads" / "All threads"); no
-  `getThreads`/thread timeline sets anywhere in our tree
-- `components/views/spaces/threads-activity-centre/` — unread-threads indicator, cross-room since
-  1.12.31
-- per-thread notification counts and thread read receipts
+Shipped in `652abfd` (13.12.2026):
 
-Verdict: **partial**. You can read a thread you can see the root of; you cannot find threads or
-their unreads.
+- `ThreadListPanel.tsx` + `hooks/useThreadList.ts` — Element's `ThreadPanel`: All / My threads from
+  `GET /rooms/{id}/threads`, newest activity first, unread threads on top, live updates. Opened from
+  the header's Threads button (More Options on phones); a thread opened from it has Back.
+- `features/thread-activity/` + `sidebar/ThreadsTab.tsx` (top bar: `TopBar.tsx`) — the cross-room
+  Threads Activity Centre.
+- `state/threadUnreads.ts` — per-thread counts. Sync already carries `unread_thread_notifications`
+  (the sdk's default filter asks for them whenever the server supports MSC3773, `sync.ts:622`), and
+  `Room.getUnreadNotificationCount` already adds them to the room badge. The sdk keeps them in a
+  private map with no way to list thread ids, so the store reads it by name (checked on 45.2.0).
+- Receipts (`utils/notifications.ts`, `utils/threads.ts` `receiptThreadId`): the thread view sends
+  `thread_id: <root>`; the main timeline sends unthreaded while replies are shown in it, and
+  `thread_id: "main"` (plus a separate fully-read marker, since `/read_markers` has no `thread_id`)
+  when the new setting hides them. Servers without threaded receipts stay unthreaded.
+  `roomToUnread` keeps the remaining thread counts after a threaded receipt instead of clearing.
+
+Why not the sdk's `threadSupport`: it moves every thread reply out of the main timeline into
+per-thread timelines, which contradicts the default (replies stay in the room) the user chose, and
+the thread list, counts and receipts all work without it. `createThreadsTimelineSets` /
+`fetchRoomThreads` are therefore unused.
+
+Verdict: **parity** for thread list, unreads and the activity centre.
 
 ## D. Rooms, spaces, moderation
 
