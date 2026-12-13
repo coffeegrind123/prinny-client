@@ -132,8 +132,8 @@ const MODIFIER_BITS = { alt: 1, ctrl: 2, meta: 4, shift: 8 };
 /** Physical key for a chord's final key — `code` is what hotkey matchers read. */
 const chordKey = (name) => {
   if (NAMED_KEYS[name]) {
-    const [key, code, keyCode] = NAMED_KEYS[name];
-    return { key, code, keyCode };
+    const [key, code, keyCode, text] = NAMED_KEYS[name];
+    return { key, code, keyCode, text };
   }
   if (/^[a-z]$/i.test(name)) {
     return { key: name.toLowerCase(), code: `Key${name.toUpperCase()}`, keyCode: name.toUpperCase().charCodeAt(0) };
@@ -163,9 +163,13 @@ const pressChord = async (cdp, spec) => {
     held.push(def);
     await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...def });
   }
-  const { key, code, keyCode } = chordKey(last);
+  const { key, code, keyCode, text } = chordKey(last);
   const base = { key, code, modifiers, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode };
-  await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
+  // Shift+Enter still produces text ("\r"), and Chrome sends it as a keyDown
+  // carrying that text; without it no insertLineBreak beforeinput fires.
+  // Ctrl, Alt and Meta chords produce no text.
+  const typed = text && (modifiers & ~MODIFIER_BITS.shift) === 0 ? text : '';
+  await cdp.send('Input.dispatchKeyEvent', { type: typed ? 'keyDown' : 'rawKeyDown', text: typed, ...base });
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
   for (const def of held.reverse()) {
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...def, modifiers: 0 });
