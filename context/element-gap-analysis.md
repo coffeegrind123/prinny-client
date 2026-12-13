@@ -29,7 +29,7 @@ Ranked by (user-visible value ÷ effort), highest first.
 
 | # | Gap | Effort | Notes |
 |---|-----|--------|-------|
-| 1 | **"Share where I am" on desktop/Android** | S | `LocationPicker.tsx` calls `navigator.geolocation`, but Linux's `connect_permission_request` handler denies every non-media request (`src-tauri/src/lib.rs:1796`), the Android manifest has no `ACCESS_*_LOCATION`, and `src-tauri/Info.plist` has no `NSLocation*` key. Only "drop a pin" can work there. Static evidence; probe each build first |
+| 1 | ~~**"Share where I am" on desktop/Android**~~ | S | **Done in code 13.12.2026** (prinny-client `953161e`, cinny `9710736`): Linux one-shot geolocation gate (`src-tauri/src/location.rs`), macOS private `_webView:requestGeolocationPermissionForFrame:decisionHandler:` added to wry's delegate (main frame only) + `NSLocation*` keys, Android `ACCESS_*_LOCATION`. Live shares now wait for a first fix. **Not yet run on a device**: see "Capture-permission plumbing status" |
 | 2 | **Thread list + thread unreads** | M | We have a summary on the root and a thread view (`app/features/room/thread/`). No per-room thread list, no per-thread unread, no Threads Activity Centre (Element 1.12.31 made it cross-room) |
 | 3 | **Report room / report user** | S | Only messages are reportable (`Message.tsx:765`). `useReportRoomSupported` already exists, used only for spam invites |
 | 4 | **Bundled link previews in E2EE (MSC4095)** | S/M | Element 1.12.30 sends and reads `com.beeper.linkpreviews` (`utils/messages.ts:253`). We neither send nor read it; encrypted rooms fall back to client-side fetches |
@@ -52,8 +52,8 @@ Everything else is enumerated below by area.
 |---|---|---|---|
 | Voice messages | `audio/VoiceRecording.ts`, `components/views/rooms/VoiceRecordComposerTile.tsx`, `utils/createVoiceMessageContent.ts` | `app/plugins/voice-recorder/VoiceRecorder.ts` (opus-recorder, 900 s cap, 44-bucket waveform), `app/features/room/voice/VoiceRecordBar.tsx`, `msgContent.ts:180 getVoiceMsgContent`; render `components/message/content/VoiceContent.tsx`, `app/utils/voice-message.ts` | parity |
 | Polls | `PollCreateDialog.tsx`, `MPollBody.tsx`, `PollHistoryDialog` | `app/features/room/poll/PollCreatePrompt.tsx` (disclosed/undisclosed), `PollHistoryPrompt.tsx`, `components/message/content/PollContent.tsx` | parity |
-| Location share | `components/views/location/*` (maplibre-gl) | `app/features/room/location/LocationPicker.tsx`, `app/plugins/maplibre.ts`; maps behind `showMaps`, **default off** | parity in code; current-position blocked by platform permissions (Summary #1) |
-| Live location (beacons) | `components/views/beacon/*`, `OwnBeaconStore.ts` | `app/plugins/live-location.ts` (MSC3672, 15 min / 1 h / 8 h), `LiveLocationBanner.tsx` | parity (same platform caveat) |
+| Location share | `components/views/location/*` (maplibre-gl) | `app/features/room/location/LocationPicker.tsx`, `app/plugins/maplibre.ts`; maps behind `showMaps`, **default off** | parity in code; platform permissions fixed in code 13.12.2026, not device-verified (Summary #1) |
+| Live location (beacons) | `components/views/beacon/*`, `OwnBeaconStore.ts` | `app/plugins/live-location.ts` (MSC3672, 15 min / 1 h / 8 h), `LiveLocationBanner.tsx` | parity; a share now fails up front without a first fix (cinny `9710736`) |
 | Stickers | integration-manager sticker picker | own image-pack system, MSC2545 packs, Telegram import, zip download | **ours is better** |
 | Rich-text (WYSIWYG) composer | `@vector-im/matrix-wysiwyg` | Slate markdown editor + toolbar; optional Discord-style markdown | parity-ish, not worth porting |
 | LaTeX / maths | `katex`, labs `feature_latex_maths` | `app/plugins/katex.ts`, `app/hooks/useKatex.ts`; setting `renderMaths`, **default off** | parity |
@@ -131,15 +131,21 @@ additionally has:
 **Capture-permission plumbing status (verified in code, not at runtime):**
 
 - Android: `MainActivity.kt` `onPermissionRequest` and `onGeolocationPermissionsShowPrompt` gated by
-  `ALLOWED_CAPTURE_ORIGINS` (`MainActivity.kt:104`). Mic/camera permissions in the manifest; **no
-  location permission**.
+  `ALLOWED_CAPTURE_ORIGINS` (`MainActivity.kt:104`). Mic/camera and (since `953161e`)
+  `ACCESS_COARSE/FINE_LOCATION` in the manifest; wry's chrome client asks for them at runtime.
 - Linux: `connect_permission_request` handler (`src-tauri/src/lib.rs:1795`). Grants
   `UserMediaPermissionRequest` only inside a 15 s one-shot armed by our UI or while a call session is
-  live; denies everything else, geolocation included. Spell checking enabled from system languages
+  live. Geolocation is granted only inside its own 15 s one-shot (`arm_location_intent`,
+  `src-tauri/src/location.rs`, since `953161e`); a call session does not cover it. Needs GeoClue at
+  runtime, else `POSITION_UNAVAILABLE`. Denies everything else. Spell checking enabled from system languages
   (`lib.rs:1790`). Shipped in `f96ddb0`.
-- macOS: `src-tauri/Info.plist` has `NSMicrophoneUsageDescription` and `NSCameraUsageDescription`;
-  no location key.
-- Windows: WebView2 defaults; nothing custom.
+- macOS: `src-tauri/Info.plist` has `NSMicrophoneUsageDescription`, `NSCameraUsageDescription` and
+  (since `953161e`) `NSLocationUsageDescription`/`NSLocationWhenInUseUsageDescription`. WKWebView
+  denied geolocation regardless of Info.plist: WebKit's `WebPageProxy::requestGeolocationPermissionForFrame`
+  denies unless the UI delegate implements a geolocation method (public one is macOS 27+), and wry's
+  delegate had none. `location.rs` adds the private one at runtime and re-sets the delegate.
+- Windows: WebView2 defaults; nothing custom. No Tauri permission handler is set, so WebView2 shows
+  its own geolocation prompt. Not runtime-verified: the test host has Windows location services off.
 - Screen-share picker: Element desktop needs `displayMediaCallback.ts` because Electron has none.
   On Linux the call session gate admits `getDisplayMedia`; the picker is WebKitGTK/portal's own.
   Not runtime-verified on any platform.
