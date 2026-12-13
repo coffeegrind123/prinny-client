@@ -1,17 +1,25 @@
 # Element ↔ Prinny feature gap analysis
 
-**Compared:** `element-hq/element-web` @ `7711207` (web app version 1.12.25, 2026-08-11, shallow
-clone at `~/element-web`) against `coffeegrind123/prinny` @ `fcecd833` (version 4.11.10) as vendored
-in `prinny-client` @ `199a0aa`, plus the Tauri shell in `prinny-client/src-tauri`.
+**Compared (13.12.2026):** `element-hq/element-web` @ `9eb31af` (tag `v1.12.36`, latest stable,
+2026-11-24; fetched into the shallow clone at `~/element-web`) against `coffeegrind123/prinny` @
+`c00dcdc6` (`main`) as vendored in `prinny-client` @ `3d3b9c7` (release v4.11.293), plus the Tauri
+shell in `prinny-client/src-tauri`.
+
+Previous snapshot (August 2026): Element 1.12.25 @ `7711207` vs Prinny @ `fcecd833` (4.11.10). Most
+of the old top-12 closed in cinny `b3946e0` + prinny-client `f96ddb0` (24.08.2026); the pinned banner it added was later
+removed on purpose (`97a0ab3`).
 
 **Method:** file/marker sweep of both trees (msgtype constants, MSC identifiers, component
 directories, settings keys, slash-command tables, dialog inventories), then read of the relevant
-implementations on both sides. Every "missing" line below was verified by grep returning nothing in
-the cinny tree, not inferred from memory. Where a thing exists but is thinner than Element's, it is
-listed as *partial* with what is actually there.
+implementations on both sides. Element's changes since 1.12.25 were taken from a tree diff
+`7711207..v1.12.36` and the "Features" sections of the 1.12.26–1.12.36 release notes. Every
+"missing" line below was verified by grep returning nothing in the cinny tree, not inferred from
+memory or from `CHANGELOG.md`. Where a thing exists but is thinner than Element's, it is listed as
+*partial* with what is actually there.
 
 Element merged `matrix-react-sdk` into this repo, so everything lives under `apps/web/src`
-(web/frontend) and `apps/desktop/src` (Electron shell). Paths below are relative to those.
+(web/frontend) and `apps/desktop/src` (Electron shell). Element paths are relative to those; Prinny
+paths are relative to `cinny/src` unless they start with `src-tauri/`.
 
 ---
 
@@ -21,18 +29,18 @@ Ranked by (user-visible value ÷ effort), highest first.
 
 | # | Gap | Effort | Notes |
 |---|-----|--------|-------|
-| 1 | **Voice messages (record + send)** | M | Full plan in the appendix. Nothing exists today — no recorder, no waveform, no MSC3245 keys |
-| 2 | **Voice-message *rendering*** (waveform, duration, seek) | S | We already play `m.audio`, but ignore `org.matrix.msc1767.audio` waveform/duration, so Element-sent voice notes look like file attachments |
-| 3 | **Forward message** | S | Element `components/views/dialogs/ForwardDialog.tsx`. We have no forward path at all |
-| 4 | **Threads panel / thread list** | L | We can *start* a thread and reply into one, but there is no thread view, no per-thread unread, no Threads Activity Centre |
-| 5 | **Polls** | M | `m.poll.start` absent entirely — we do not even render other clients' polls (falls through to `UnsupportedContent`) |
-| 6 | **Pinned-message banner** | S | We have a pin list in the room menu; Element also shows a banner at the top of the timeline |
-| 7 | **Ask-to-join (knock) management** | S | We can set the `knock` join rule but there is no UI to see or approve knocks |
-| 8 | **Message edit history** | S | We support editing; there is no "edited" history viewer |
-| 9 | **Export chat** | M | Element exports HTML/JSON/plaintext with attachments |
-| 10 | **Account settings: change password, deactivate, 3PID add/remove** | M | We only *display* bound emails, read-only. Password reset exists only on the login screen |
-| 11 | **Location share (send)** | M | We render `geo:` as an OSM link. No picker, no map, no live-share beacons |
-| 12 | **Desktop mic-permission verification + screen-share picker** | S/M | Prerequisite for #1 on Linux; also gates screen sharing in calls |
+| 1 | **"Share where I am" on desktop/Android** | S | `LocationPicker.tsx` calls `navigator.geolocation`, but Linux's `connect_permission_request` handler denies every non-media request (`src-tauri/src/lib.rs:1796`), the Android manifest has no `ACCESS_*_LOCATION`, and `src-tauri/Info.plist` has no `NSLocation*` key. Only "drop a pin" can work there. Static evidence; probe each build first |
+| 2 | **Thread list + thread unreads** | M | We have a summary on the root and a thread view (`app/features/room/thread/`). No per-room thread list, no per-thread unread, no Threads Activity Centre (Element 1.12.31 made it cross-room) |
+| 3 | **Report room / report user** | S | Only messages are reportable (`Message.tsx:765`). `useReportRoomSupported` already exists, used only for spam invites |
+| 4 | **Bundled link previews in E2EE (MSC4095)** | S/M | Element 1.12.30 sends and reads `com.beeper.linkpreviews` (`utils/messages.ts:253`). We neither send nor read it; encrypted rooms fall back to client-side fetches |
+| 5 | **Remaining slash commands** | S | Missing: `help`, `msg`, `spoiler`, `jumptodate`, `verify`, `devtools`, `addwidget`, `holdcall`/`unholdcall`. Each maps to UI we already have |
+| 6 | **Bulk redact (remove recent messages)** | S/M | Moderation. Nothing exists |
+| 7 | **Audio output device, call network toggles** | S | `AudioSettings.tsx` picks the input device and AGC/echo/noise only. No output device, no P2P / fallback-ICE toggles |
+| 8 | **QR login / device pairing (MSC4108)** | M | Nothing exists |
+| 9 | **Room-list custom sections** | M | Element 1.12.26–1.12.28. We have space folders, pin-to-top and drag-ordering, not user-defined sections |
+| 10 | **Policy lists (Mjolnir ban lists)** | M | Nothing exists |
+| 11 | **Desktop persistent encrypted-search index** | L | Client-side search works but rescans; Element desktop has Seshat (now with tokenizer modes, 1.12.30) |
+| 12 | **OS-level picture-in-picture for calls** | M | Element 1.12.34 uses the Document Picture-in-Picture API. Whether WebView2/WKWebView/WebKitGTK expose it is unverified |
 
 Everything else is enumerated below by area.
 
@@ -42,126 +50,129 @@ Everything else is enumerated below by area.
 
 | Feature | Element | Prinny | Verdict |
 |---|---|---|---|
-| Voice messages | `audio/VoiceRecording.ts`, `audio/VoiceMessageRecording.ts`, `components/views/rooms/VoiceRecordComposerTile.tsx`, `utils/createVoiceMessageContent.ts` | — | **missing** (see appendix) |
-| Polls | `components/views/elements/PollCreateDialog.tsx`, `components/views/messages/MPollBody.tsx`, `PollHistoryDialog` | — | **missing** — no `m.poll.start` anywhere |
-| Location share | `components/views/location/*` (maplibre-gl), `shareLocation.ts` | render-only: `MsgTypeRenderers.tsx:392` `MLocation` → OSM link | **partial** |
-| Live location (beacons) | `components/views/beacon/*`, `stores/OwnBeaconStore.ts`, MSC3672 | — | **missing** |
-| Stickers | integration-manager sticker picker (`components/views/rooms/Stickerpicker.tsx`) | own image-pack system + Telegram pack import | **ours is better** |
-| Rich-text (WYSIWYG) composer | `@vector-im/matrix-wysiwyg`, `components/views/rooms/wysiwyg_composer/` | Slate markdown editor + toolbar | **parity-ish**, not worth porting |
-| LaTeX / maths | `katex`, labs `feature_latex_maths` | — | missing (niche) |
-| Spoilers | `/spoiler` command + `data-mx-spoiler` rendering | editor mark + rendering (`editor/output.ts:30`, `react-custom-html-parser.tsx:493`); no `/spoiler` command | parity |
-| Slash commands | 35: `spoiler plain html jumptodate nick myroomnick roomavatar myroomavatar myavatar topic roomname invite part remove ban unban ignore unignore devtools addwidget verify discardsession rainbow rainbowme help whois rageshake query msg holdcall unholdcall converttodm converttoroom me` | 21: `me notice shrug startdm join leave invite disinvite kick ban unban ignore unignore myroomnick myroomavatar converttodm converttoroom tableflip unflip delete acl` (`app/hooks/useCommands.ts:140`) | missing: `nick` (global display name), `topic`, `roomname`, `roomavatar`, `myavatar`, `whois`, `msg`, `query`, `help`, `plain`, `html`, `rainbow`, `verify`, `discardsession`, `upgraderoom` (`spoiler` is covered by the editor's spoiler mark) |
+| Voice messages | `audio/VoiceRecording.ts`, `components/views/rooms/VoiceRecordComposerTile.tsx`, `utils/createVoiceMessageContent.ts` | `app/plugins/voice-recorder/VoiceRecorder.ts` (opus-recorder, 900 s cap, 44-bucket waveform), `app/features/room/voice/VoiceRecordBar.tsx`, `msgContent.ts:180 getVoiceMsgContent`; render `components/message/content/VoiceContent.tsx`, `app/utils/voice-message.ts` | parity |
+| Polls | `PollCreateDialog.tsx`, `MPollBody.tsx`, `PollHistoryDialog` | `app/features/room/poll/PollCreatePrompt.tsx` (disclosed/undisclosed), `PollHistoryPrompt.tsx`, `components/message/content/PollContent.tsx` | parity |
+| Location share | `components/views/location/*` (maplibre-gl) | `app/features/room/location/LocationPicker.tsx`, `app/plugins/maplibre.ts`; maps behind `showMaps`, **default off** | parity in code; current-position blocked by platform permissions (Summary #1) |
+| Live location (beacons) | `components/views/beacon/*`, `OwnBeaconStore.ts` | `app/plugins/live-location.ts` (MSC3672, 15 min / 1 h / 8 h), `LiveLocationBanner.tsx` | parity (same platform caveat) |
+| Stickers | integration-manager sticker picker | own image-pack system, MSC2545 packs, Telegram import, zip download | **ours is better** |
+| Rich-text (WYSIWYG) composer | `@vector-im/matrix-wysiwyg` | Slate markdown editor + toolbar; optional Discord-style markdown | parity-ish, not worth porting |
+| LaTeX / maths | `katex`, labs `feature_latex_maths` | `app/plugins/katex.ts`, `app/hooks/useKatex.ts`; setting `renderMaths`, **default off** | parity |
+| Spoilers | `/spoiler` + `data-mx-spoiler` | editor mark + rendering; no `/spoiler` command | parity |
+| Slash commands | 34: `spoiler plain html jumptodate nick myroomnick roomavatar myroomavatar myavatar topic roomname invite part remove ban unban ignore unignore devtools addwidget verify discardsession rainbow rainbowme help whois rageshake query msg holdcall unholdcall converttodm converttoroom me` | 41 in `app/hooks/useCommands.ts:144` incl. `nick topic roomname roomavatar myavatar whois query plain html rainbow rainbowme discardsession upgraderoom status poll location` + five effects; bot commands in the `/` menu | missing: `help`, `msg`, `spoiler`, `jumptodate`, `verify`, `devtools`, `addwidget`, `holdcall`, `unholdcall` (`rageshake` is §I) |
 | Drag-and-drop upload | yes | yes (ours also disables Tauri's native handler) | parity |
-| Caption / filename on attachments | yes | yes | parity |
+| Caption / filename on attachments | yes | yes; `info.duration` on audio now sent (`msgContent.ts:153`) | parity |
+| Bundled URL previews (MSC4095) | 1.12.30: send/receive `com.beeper.linkpreviews` in E2EE, edit them in the composer | — | **missing** |
 
 ## B. Timeline and message actions
 
 | Feature | Element | Prinny | Verdict |
 |---|---|---|---|
-| Forward message | `ForwardDialog.tsx` (room picker + preview) | — | **missing** |
-| Edit history | `MessageEditHistoryDialog.tsx`, `utils/MessageDiffUtils.tsx` (word diff) | — | **missing** |
-| Pinned messages | `PinnedMessagesCard.tsx` + `PinnedMessageBanner.tsx` | `features/room/room-pin-menu/` list only | **partial** (no banner) |
-| Report message | `ReportEventDialog.tsx` | yes (`Message.tsx:592`) | parity |
-| Report room / report user | `ReportRoomDialog.tsx`, user-info report | — | missing |
-| Bulk redact ("remove recent messages" for a user) | `BulkRedactDialog.tsx` | — | missing (moderation) |
+| Forward message | `ForwardDialog.tsx` | `app/features/room/message/ForwardPrompt.tsx` (multi-room) | parity |
+| Edit history | `MessageEditHistoryDialog.tsx` + word diff | `app/features/room/message/EditHistoryPrompt.tsx`, server-fetched; no word diff | parity-ish |
+| Pinned messages | `PinnedMessagesCard.tsx` + `PinnedMessageBanner.tsx` | `app/features/room/room-pin-menu/` list | partial **by choice** — banner shipped in `b3946e0`, removed in `97a0ab3` after users found it in the way |
+| Report message | `ReportEventDialog.tsx` | `Message.tsx:765` | parity |
+| Report room / report user | `ReportRoomDialog.tsx`, user-info report | report-room only as "report all invites as spam" (`app/pages/client/inbox/Invites.tsx:671`) | **missing** |
+| Bulk redact | `BulkRedactDialog.tsx` | — | missing (moderation) |
 | View source | yes | yes | parity |
-| Read receipts | avatar row | both styles (ours has a Cinny/Element toggle) | **ours is ahead** |
-| Chat effects (`/confetti`, snowfall, fireworks, hearts, rainfall, spaceinvaders) | `effects/` | — | missing (fun, cheap) |
-| Big emoji, autoplay gif/video toggles, code line numbers, syntax highlight detection | settings toggles | partially (media autoload) | minor |
-| Jump to date (MSC3030) | labs `feature_jump_to_date` | shipped: `features/room/jump-to-time/` | **ours is ahead** |
+| Read receipts | avatar row | both styles + read times in "seen by" | **ours is ahead** |
+| Chat effects | `effects/` (6 incl. spaceinvaders) | `app/plugins/effects/`, `app/features/room/ChatEffects.tsx`: confetti, fireworks, snowfall, rainfall, hearts; skipped on reduced motion | parity (no spaceinvaders) |
+| Big emoji, autoplay, code line numbers | settings toggles | jumbo emoji (`MsgTypeRenderers.tsx:152`), low animation mode; no code line numbers | minor |
+| Jump to date (MSC3030) | labs `feature_jump_to_date` | `app/features/room/jump-to-time/` | **ours is ahead** |
 | Mark as unread | yes | yes | parity |
 | Hidden events / dev mode | yes | yes | parity |
 
 ## C. Threads
 
-We have exactly one half of threads: `Message.tsx:1102` offers **Reply in Thread**, and
-`RoomTimeline.tsx:1040` sets `rel_type: 'm.thread'`. Everything downstream of that is missing:
+Shipped in `b3946e0`: `app/features/room/thread/ThreadSummary.tsx` shows reply count on the root,
+`ThreadView.tsx` opens the thread beside the room (full screen on mobile) with its own composer.
+Thread replies still also appear in the main timeline. Still missing:
 
-- `components/structures/ThreadPanel.tsx` — per-room thread list ("My threads" / "All threads")
-- `components/structures/ThreadView.tsx` — the thread timeline with its own composer
-- `components/views/spaces/threads-activity-centre/` — global unread-threads indicator
-- thread notification counts, thread read receipts, "N replies · last reply at …" summary tile on the root event
+- `components/structures/ThreadPanel.tsx` — per-room thread list ("My threads" / "All threads"); no
+  `getThreads`/thread timeline sets anywhere in our tree
+- `components/views/spaces/threads-activity-centre/` — unread-threads indicator, cross-room since
+  1.12.31
+- per-thread notification counts and thread read receipts
 
-Consequence today: a threaded conversation started in Element appears in our main timeline as loose
-replies, and thread-only unreads do not surface. This is the largest *structural* gap and the one
-that will keep biting as more of the ecosystem uses threads by default.
+Verdict: **partial**. You can read a thread you can see the root of; you cannot find threads or
+their unreads.
 
 ## D. Rooms, spaces, moderation
 
 | Feature | Element | Prinny | Verdict |
 |---|---|---|---|
-| Knock / ask-to-join management | `components/views/rooms/RoomKnocksBar.tsx` + labs `feature_ask_to_join` | join-rule switch only (`JoinRulesSwitcher.tsx`) | **missing** the approval UI |
-| Room upgrade | `RoomUpgradeDialog`, `RoomUpgradeWarningBar` | `common-settings/general/RoomUpgrade.tsx` + `RoomTombstone` | parity |
-| Restricted join rules (space membership) | `ManageRestrictedJoinRuleDialog.tsx` | `JoinRulesSwitcher` — check depth | verify |
-| Mjolnir / policy-list ban lists | `MjolnirUserSettingsTab.tsx`, `mjolnir/` | — | missing |
-| Server ACL editing | `/acl` + room settings | `/acl` command exists | parity-ish |
+| Knock / ask-to-join management | `RoomKnocksBar.tsx` | `app/features/room/RoomKnocksBar.tsx` | parity |
+| Room upgrade | `RoomUpgradeDialog` | `common-settings/general/RoomUpgrade.tsx`, `RoomTombstone`, `/upgraderoom` | parity |
+| Restricted join rules | `ManageRestrictedJoinRuleDialog.tsx` (pick any spaces) | `RoomJoinRules.tsx:89` builds `allow` from the room's own space parents only | partial |
+| Mjolnir / policy lists | `MjolnirUserSettingsTab.tsx` | — | missing |
+| Server ACL editing | `/acl` + room settings | `/acl` | parity-ish |
 | Message retention policy | labs `feature_retention` | — | missing |
-| Invite rules / block invites (MSC4155) | `InviteRulesAccountSettings.tsx` | — | missing |
-| Media preview controls (MSC4278: hide media/avatars from unknown rooms) | `MediaPreviewAccountSettings.tsx` | — | missing (privacy) |
-| Widgets & integration manager | `WidgetStore`, `ExtensionsCard`, `SetIntegrationManager`, Jitsi | only the Element Call widget driver (`app/plugins/call/CallWidgetDriver.ts`) | **partial by design** — general widget support is a deliberate decision, not an oversight |
-| Video rooms | labs `feature_video_rooms` / `feature_element_call_video_rooms` | — | missing |
-| Space hierarchy / add existing / subspaces | `SpaceHierarchy`, `AddExistingToSpaceDialog`, `CreateSubspaceDialog` | `features/lobby`, `features/add-existing`, space settings | parity |
-| Room directory | yes | yes + ~1150-server public directory | **ours is ahead** |
+| Invite rules / block invites (MSC4155) | `InviteRulesAccountSettings.tsx`; 1.12.30 handles `M_INVITE_BLOCKED` | `app/utils/inviteBlocking.ts`, `PrivacySettings.tsx`; no `M_INVITE_BLOCKED` handling | parity (minor error-text gap) |
+| Media preview controls (MSC4278) | `MediaPreviewAccountSettings.tsx` | `PrivacySettings.tsx`, `app/utils/mediaPreview.ts`, `app/hooks/useMediaPreview.ts` | parity |
+| Widgets & integration manager | `WidgetStore`, `ExtensionsCard`, `SetIntegrationManager` | `app/features/room/widgets/` (add/open/remove, per-capability consent, same-origin refused), `app/plugins/widget/` | parity for room widgets; no integration manager |
+| Video rooms | labs `feature_video_rooms` | — | missing |
+| Space hierarchy / add existing / subspaces | yes | `features/lobby`, `features/add-existing`, space settings | parity |
+| Room directory | yes | yes + public server directory | **ours is ahead** |
+| Room-list sections | 1.12.26–28: user sections, Invites and People sections, persisted filters | space folders (`app/hooks/useSidebarItems.ts`), pin-to-top, drag-ordering, archived DMs | partial |
 | Breadcrumbs (recent rooms) | yes | — | minor |
 
 ## E. Calls and capture
 
-We embed Element Call as a widget with our own driver (`app/plugins/call/`), so group calls, video,
-and (in principle) screen share come from EC itself. Element additionally has:
+We embed Element Call (built from source with our patch queue, `cinny/element-call/`) as a widget
+with our own driver (`app/plugins/call/`). DM calls also go through EC (`DmCallSplit.tsx`). Element
+additionally has:
 
-- **Legacy 1:1 MatrixRTC calls** (`LegacyCallHandler.tsx`, `components/views/voip/`), including
-  PSTN dial-pad (`DialPad.tsx`), call hold, and PiP (`PipContainer.tsx`). Not obviously worth
-  porting if EC covers DM calls for us — worth confirming EC is invoked for 1:1.
-- **Screen-share source picker on desktop** (`apps/desktop/src/displayMediaCallback.ts`): Electron
-  needs an explicit source chooser for `getDisplayMedia`. Tauri has no equivalent wired up, so
-  desktop screen sharing inside EC is probably dead. **Verify before assuming.**
-- **Media device settings** (`VoiceUserSettingsTab.tsx`: input/output device pickers, echo
-  cancellation, noise suppression, auto gain, `webRtcAllowPeerToPeer`, `fallbackICEServerAllowed`).
-  Ours is `app/state/callPreferences.ts` — three booleans (mic/video/sound), no device selection.
+- **Legacy 1:1 calls** (`LegacyCallHandler.tsx`, `DialPad.tsx`, hold, `PipContainer.tsx`). Not worth
+  porting; EC covers DMs.
+- **OS-level PiP** (`stores/DocumentPipStore.ts`, 1.12.34). Missing; WebView support unverified.
+- **Media device settings** (`VoiceUserSettingsTab.tsx`). Ours is `app/features/settings/general/AudioSettings.tsx`:
+  input device + echo cancellation / noise suppression / auto gain, used by voice messages and calls.
+  **Partial**: no output device, no `webRtcAllowPeerToPeer` / `fallbackICEServerAllowed`.
 
-**Capture-permission plumbing status (verified):**
+**Capture-permission plumbing status (verified in code, not at runtime):**
 
-- Android: fully wired — `RECORD_AUDIO`/`CAMERA`/`MODIFY_AUDIO_SETTINGS` in the manifest,
-  `MainActivity.kt:248` `onPermissionRequest` with an origin allowlist
-  (`ALLOWED_CAPTURE_ORIGINS` = localhost:44548 / 127.0.0.1:44548 / tauri.localhost) plus a
-  `FOREGROUND_SERVICE_MICROPHONE` service. Voice messages inherit this for free.
-- Desktop: the frontend is served from `http://localhost:44548`, which **is** a secure context, so
-  `getUserMedia` is permitted by spec. But there is **no** `permission-request` handler anywhere in
-  `src-tauri/src/*.rs`. On WebKitGTK (Linux) an unhandled media permission request is denied by
-  default. Instrument this first: log the result of
-  `navigator.mediaDevices.getUserMedia({audio:true})` on each platform build before building UI on
-  top of it.
-- Note the allowlist consequence: if Element Call is ever loaded from a remote origin in the
-  Android WebView, its mic request is denied by that same gate. Check which origin the EC iframe
-  actually has on Android.
+- Android: `MainActivity.kt` `onPermissionRequest` and `onGeolocationPermissionsShowPrompt` gated by
+  `ALLOWED_CAPTURE_ORIGINS` (`MainActivity.kt:104`). Mic/camera permissions in the manifest; **no
+  location permission**.
+- Linux: `connect_permission_request` handler (`src-tauri/src/lib.rs:1795`). Grants
+  `UserMediaPermissionRequest` only inside a 15 s one-shot armed by our UI or while a call session is
+  live; denies everything else, geolocation included. Spell checking enabled from system languages
+  (`lib.rs:1790`). Shipped in `f96ddb0`.
+- macOS: `src-tauri/Info.plist` has `NSMicrophoneUsageDescription` and `NSCameraUsageDescription`;
+  no location key.
+- Windows: WebView2 defaults; nothing custom.
+- Screen-share picker: Element desktop needs `displayMediaCallback.ts` because Electron has none.
+  On Linux the call session gate admits `getDisplayMedia`; the picker is WebKitGTK/portal's own.
+  Not runtime-verified on any platform.
 
 ## F. Search and data
 
 | Feature | Element | Prinny | Verdict |
 |---|---|---|---|
-| Server-side search | yes | yes | parity |
-| Encrypted-room search | Seshat native index on desktop (`apps/desktop/src/seshat.ts`, `EventIndexPanel.tsx`); **web has none** | live client-side streaming search (`features/message-search/RoomMessageResults.tsx:73`) | **ours is ahead on web/mobile**, behind on desktop (no persistent index → slow on big rooms) |
-| Export chat | `utils/exportUtils/` — HTML / JSON / plaintext, attachments, size limits | — | **missing** |
-| File panel (per-room media list) | `components/structures/FilePanel.tsx` | — | missing |
+| Server-side search | yes | yes + search operators | parity |
+| Encrypted-room search | Seshat on desktop (tokenizer modes since 1.12.30); **web has none** | client-side streaming search (`features/message-search/`) | **ours is ahead on web/mobile**, behind on desktop (no persistent index) |
+| Export chat | `utils/exportUtils/` | `app/features/room/export/` — HTML / JSON / text, attachments, date range | parity |
+| File panel | `FilePanel.tsx` | `app/features/room/files/RoomFilesPrompt.tsx`; plus media gallery and feed | **ours is ahead** |
+| Document viewer (PDF, Markdown) | 1.12.31–36: PDF and `.md` in the right panel, out of labs in 1.12.36 | PDF viewer `components/Pdf-viewer`, text viewer `components/text-viewer` (no Markdown render) | parity-ish |
 | Notification panel | yes | `pages/client/inbox/Notifications.tsx` | parity |
 
 ## G. Account, security, sessions
 
 | Feature | Element | Prinny | Verdict |
 |---|---|---|---|
-| Change password (logged in) | `ChangePassword.tsx` | — (reset only, from the login screen) | **missing** |
-| Deactivate account | `DeactivateAccountDialog.tsx` | — | **missing** |
-| 3PID add/remove (email, phone) | `AddRemoveThreepids.tsx` | read-only email list (`account/ContactInfo.tsx`) | **partial** |
-| Identity server / discovery settings | `SetIdServer.tsx`, `settings/discovery/` | — | missing |
-| Cross-signing, key backup, recovery key | `settings/encryption/*` | `BackupRestore.tsx`, `SecretStorage.tsx`, `settings/devices/LocalBackup.tsx` | parity |
-| Device verification (SAS/emoji, manual) | yes | `DeviceVerification.tsx`, `ManualVerification.tsx` | parity |
-| Session manager (rename, IP, last-seen, bulk sign-out) | `SessionManagerTab.tsx` | `settings/devices/` (`DeviceTile` shows last-seen IP) | mostly parity — check bulk sign-out and rename |
-| QR login / device pairing (MSC4108) | labs `feature_login_with_qr` | — | missing |
-| Device dehydration | `useOwnDevices.ts` + rust-crypto | — | missing (advanced) |
-| "Exclude insecure devices" | labs `feature_exclude_insecure_devices` | — | missing |
+| Change password (logged in) | `ChangePassword.tsx` | `app/features/settings/account/ChangePassword.tsx` | parity |
+| Deactivate account | `DeactivateAccountDialog.tsx` | `app/features/settings/account/DeactivateAccount.tsx` | parity |
+| 3PID add/remove | `AddRemoveThreepids.tsx` | `ContactInfo.tsx`: add/remove email; phones listed and removable, cannot be added | partial (no phone add) |
+| Identity server | `SetIdServer.tsx`, `settings/discovery/` | `account/IdentityServer.tsx`, ships empty | parity |
+| Cross-signing, key backup, recovery key | `settings/encryption/*` | `BackupRestore.tsx`, `SecretStorage.tsx`, `TurnOffRecovery.tsx`, `LocalBackup.tsx`, `AskBeforeBackupRestore.tsx`, identity-key export/import | parity |
+| Device verification | yes | `DeviceVerification.tsx`, `ManualVerification.tsx`, verify-after-sign-in gate | parity |
+| Session manager | `SessionManagerTab.tsx` | `settings/devices/`: rename (`DeviceTile.tsx:113`), bulk sign-out (`OtherDevices.tsx:79`), last-seen IP | parity |
+| QR login (MSC4108) | labs `feature_login_with_qr` | — | missing |
+| Device dehydration | rust-crypto | — (only skipped when counting devices) | missing (advanced) |
+| Exclude insecure devices (MSC4153) | labs `feature_exclude_insecure_devices` | `settings/devices/OnlyVerifiedDevices.tsx`, setting `onlySignedDevices`, default off | parity (ours is not labs) |
+| User status (MSC4426) | `feature_user_status`, default on since 1.12.30 | `app/utils/profileStatus.ts`, `/status`, call status | parity |
 | Ignored users | yes | `account/IgnoredUserList.tsx` | parity |
 | OIDC / SSO / token login | yes | yes | parity |
-| Registration incl. captcha & fallback stages | yes | yes + hCaptcha detection + fallback popup | **ours is ahead** |
+| Registration incl. captcha & fallback | yes | yes + hCaptcha, live username/token checks | **ours is ahead** |
 
 ## H. Desktop shell (Electron vs Tauri)
 
@@ -169,123 +180,63 @@ and (in principle) screen share come from EC itself. Element additionally has:
 |---|---|---|---|
 | Tray, window state, single instance, badge/overlay | yes | yes | parity (ours has Windows `SetOverlayIcon`) |
 | Auto-updater | yes | yes (`release.json`) | parity |
-| Spell check with language picker | `SpellCheckSettings.tsx` + Electron API | — | missing; WebView2/WebKitGTK spellcheck needs wiring |
-| Auto-launch at login | `Electron.autoLaunch` | — | missing |
-| Warn before exit | `Electron.warnBeforeExit` | — (we minimise to tray) | n/a-ish |
-| Always-show menu bar / custom titlebar | yes | `menu.rs` | verify |
+| Spell check with language picker | `spellcheck.ts`, `SpellCheckSettings.tsx` | Linux on, system languages (`lib.rs:1790`); WebView2/WKWebView defaults; no picker | partial |
+| Auto-launch at login | `Electron.autoLaunch` | `tauri_plugin_autostart` (`lib.rs:1643`), toggle in `General.tsx:1399`, starts minimized | parity |
+| Warn before exit | `Electron.warnBeforeExit` | — (we minimise to tray) | n/a |
+| Menu bar | yes | none: `src-tauri/src/menu.rs` is not compiled (`// mod menu;`, `lib.rs:6`) | minor |
 | Hardware acceleration toggle | `Electron.enableHardwareAcceleration` | — | missing |
-| Content protection (block screenshots) | `Electron.enableContentProtection` | — | missing (Tauri has `set_content_protected`) |
-| Deep links (`element://`, `matrix:` URIs) | `protocol.ts` | — | **missing** — `matrix:` URI handling is a real gap for invite links |
-| Screen-share source picker | `displayMediaCallback.ts` | — | missing (see §E) |
+| Content protection | `Electron.enableContentProtection` | `set_content_protected` (`lib.rs:1371`), toggle `PrivacySettings.tsx:110`, default off | parity (Linux compositors ignore it) |
+| Deep links (`matrix:` URIs) | `protocol.ts` | `tauri_plugin_deep_link`, `components/MatrixLinkHandler.tsx`, `app/plugins/matrix-uri.ts` | parity |
+| Screen-share source picker | `displayMediaCallback.ts` | WebView/OS picker (see §E) | unverified |
 | Local encrypted search index | Seshat | — | see §F |
-| Save-image / native context menu | `save-image.ts`, `vectormenu.ts` | verify | verify |
+| Save / copy image | `save-image.ts`, `vectormenu.ts` | in-app: Copy Image in message menu, right-click in viewer to save/copy/open | parity |
 
 ## I. Deliberately *not* worth porting
 
 - **PostHog analytics / rageshake / bug-report dialogs** — telemetry pipeline to Element's servers.
-- **Voice broadcast** — removed from Element; the directory no longer exists. Don't resurrect it.
-- **Jitsi widget** — legacy; EC supersedes it.
-- **Sliding sync / simplified sliding sync labs** — depends on homeserver support (MSC4186); only
-  interesting if we hit sync-time pain on large accounts.
-- **Module API (`@matrix-org/react-sdk-module-api`)** — an enterprise extension point.
-- **Release announcements / user onboarding checklists** — product surface for a mass-market app.
+- **Voice broadcast** — removed from Element. Don't resurrect it.
+- **Jitsi widget / legacy 1:1 VoIP** — EC supersedes both.
+- **Sliding sync / simplified sliding sync labs** — depends on homeserver support (MSC4186).
+- **Module API** (`packages/module-api`, X.509 identity verification, banner module, document-preview
+  module API added 1.12.26–36) — enterprise extension points.
+- **Element's new timeline (MVVM refactor, labs `feature_new_timeline`)** — internal restructuring,
+  no user feature.
+- **Pinned-message banner** — we had it and removed it (`97a0ab3`); pins live in the header menu.
+- **Release announcements / onboarding checklists** — product surface for a mass-market app.
 
 ## J. Where Prinny is already ahead (don't regress these)
 
-Public server directory + homeserver autocomplete; hCaptcha/registration fallback; client-side
-encrypted search; configurable keybinds with a `Ctrl+/` panel; jump-to-date shipped (labs in
-Element); Discord-style embeds (vxtwitter, soundcloak, Piped, Bandcamp, Bluesky); Telegram sticker
-import; read-receipt style toggle; notification content modes; UnifiedPush + foreground service on
-Android; per-message dismissable previews.
+Public server directory + homeserver autocomplete; hCaptcha/registration fallback and live
+username/token checks; client-side encrypted search with search operators; configurable keybinds
+with a `Ctrl+/` panel; jump-to-date (labs in Element); embeds (vxtwitter, Reddit, Bluesky, rule34,
+Hacker News, Twitch, Piped, Bandcamp, soundcloak); Telegram sticker import and pack zip download;
+emoji kitchen mashups, skin tones, favourite emoji; GIF picker (Klipy/Tenor/Giphy); read-receipt
+style toggle with read times; notification content modes; UnifiedPush + foreground service and
+share-sheet target on Android; per-message dismissable previews; media gallery and swipeable feed
+for a conversation; private bookmarks; archived DMs; private notes on profiles; pronouns, banner and
+bio; rich presence (incl. Extera/Zam) with Online/Away/Invisible picker and idle away; bot buttons,
+reply keyboards and command menus; Discord-compatible webhooks; custom CSS with external editor,
+22 extra dark themes and the Liquid design; sound packs; grouped membership events; export with a
+date range; sender's local time on timestamps; JPEG XL images.
 
 ---
 
-# Appendix — voice messages, implementation plan
+## Voice messages — shipped
 
-## What Element actually sends (verified, `utils/createVoiceMessageContent.ts`)
+The August appendix (implementation plan) is fully covered by `b3946e0` and `f96ddb0` (24.08.2026):
 
-```jsonc
-{
-  "body": "Voice message",
-  "msgtype": "m.audio",
-  "url": "mxc://…",                      // or "file": { …EncryptedFile } in E2EE rooms
-  "info": { "duration": 4213, "mimetype": "audio/ogg", "size": 12345 },
+- Recorder: `app/plugins/voice-recorder/VoiceRecorder.ts` — opus-recorder 8.0.5 WASM encoder (not
+  `MediaRecorder`), ogg/opus, 44 waveform buckets, 900 s cap.
+- Composer: `app/features/room/voice/VoiceRecordBar.tsx`, `useVoiceRecorder.ts`,
+  `MicPermissionDialog.tsx` (in-app prompt before the system one); wired into `RoomInput.tsx` and the
+  existing upload/encryption path.
+- Content: `app/features/room/msgContent.ts:180 getVoiceMsgContent` (MSC1767 + MSC3245 keys);
+  `getAudioMsgContent` now sends `info.duration`.
+- Rendering: `components/message/content/VoiceContent.tsx`, `components/media/Waveform.tsx`,
+  detection in `app/utils/voice-message.ts`.
+- Settings: `app/features/settings/general/AudioSettings.tsx` (input device, AGC/echo/noise).
+- Platform: Linux permission handler and macOS `Info.plist` usage strings (`f96ddb0`); Android
+  unchanged.
 
-  // MSC1767 extensible events + MSC3245 rendering hint
-  "org.matrix.msc1767.text": "Voice message",
-  "org.matrix.msc1767.file": { "url": "mxc://…", "name": "Voice message.ogg",
-                               "mimetype": "audio/ogg", "size": 12345 },
-  "org.matrix.msc1767.audio": { "duration": 4213, "waveform": [/* 44 ints, 0–1024 */] },
-  "org.matrix.msc3245.voice": {}          // presence of this key = render as a voice message
-}
-```
-
-Detection on the receive side is `!!content["org.matrix.msc2516.voice"] || !!content["org.matrix.msc3245.voice"]`
-(`utils/EventUtils.ts:217`).
-
-Recording parameters (`audio/VoiceRecording.ts`): opus-recorder 8.x, **ogg/opus**, mono,
-48 kHz, **24 kbps**, `encoderApplication: 2048` (voice), max length 900 s with a 10 s warning,
-`RECORDING_PLAYBACK_SAMPLES = 44` waveform buckets, amplitudes clamped to 0–1 then multiplied by
-1024 when sent.
-
-## Where it plugs into our tree
-
-Our upload pipeline already does everything except produce the blob:
-`RoomInput.tsx:324 handleSendUpload` → `msgContent.ts:129 getAudioMsgContent(item, mxc)` →
-`sendMessage`, with `browser-encrypt-attachment` handling E2EE (`item.encInfo`). So:
-
-1. **`src/app/plugins/voice-recorder/`** (new)
-   - `VoiceRecorder.ts`: `getUserMedia({ audio: { channelCount: 1, noiseSuppression: true,
-     echoCancellation: true, autoGainControl: true } })` → opus-recorder with the worker path
-     imported through Vite (`import encoderPath from 'opus-recorder/dist/encoderWorker.min.js?url'`).
-     Emits `{ waveform: number[44], timeSeconds }` on a tick and resolves to a `Blob` of
-     `audio/ogg`.
-   - Waveform: Element uses an `AudioWorklet` (`audio/RecorderWorklet.ts`) feeding a
-     `FixedRollingArray(44)`. An `AnalyserNode` polled at ~20 Hz into the same rolling array is
-     equivalent for our purposes and avoids shipping a worklet through Vite; decide once, measure
-     the visual result, don't guess.
-   - Hard cap at 900 s and a countdown, same as Element, so we never build a 40 MB "message".
-2. **`msgContent.ts`**: add `getVoiceMsgContent(item, mxc, durationMs, waveform)` mirroring the JSON
-   above. Keep `getAudioMsgContent` for ordinary files — and **while you are in there, add
-   `info.duration` to it**; we currently omit duration for every audio upload, which makes our
-   attachments render worse in other clients too.
-3. **Composer UI** (`features/room/RoomInput.tsx`): mic button next to the paperclip. States:
-   idle → recording (live waveform + mm:ss + stop) → preview (play/pause + waveform + send/discard).
-   Element's equivalents to crib from: `LiveRecordingWaveform.tsx`, `LiveRecordingClock.tsx`,
-   `RecordingPlayback.tsx`, `PlayPauseButton.tsx`. Wire the recorder's blob into the existing
-   `TUploadItem` path so encryption, progress, retry and cancellation are inherited rather than
-   reimplemented.
-4. **Rendering** (`components/message/MsgTypeRenderers.tsx` `MAudio` / `AudioContent`): if
-   `org.matrix.msc3245.voice` (or `org.matrix.msc2516.voice`) is present, render the voice variant —
-   waveform bars from `org.matrix.msc1767.audio.waveform` (scale /1024), duration from
-   `.duration`, click-to-seek on the bars. Fall back to the current player when either key is
-   absent, and compute the waveform locally from the decoded `AudioBuffer` when the sender did not
-   provide one (Element does this in `audio/Playback.ts`).
-5. **Settings**: input-device picker + AGC/echo/noise toggles alongside the existing call
-   preferences (`app/state/callPreferences.ts`), modelled on Element's `VoiceUserSettingsTab`.
-
-## Platform prerequisites — instrument before building
-
-- **Linux/WebKitGTK**: no `permission-request` handler exists in `src-tauri/src/*.rs`. Log the
-  outcome of `navigator.mediaDevices.getUserMedia({audio:true})` on an AppImage build **first**; if
-  it rejects with `NotAllowedError`, the fix is a `connect_permission_request` handler on the
-  WebKit web view (or the equivalent Tauri v2 hook) and it must land before any UI work.
-- **Windows/WebView2** and **macOS/WKWebView**: same one-line probe. macOS needs
-  `NSMicrophoneUsageDescription` in the bundle Info.plist, and `tauri.conf.json` currently has **no
-  `infoPlist` block at all** (`bundle.macOS` sets `frameworks`, `entitlements: null` and nothing
-  else) — without that key macOS kills the process on first mic access rather than prompting.
-- **Android**: already covered by `MainActivity.kt`'s allowlist and manifest; the app origin
-  (`http://localhost:44548`) is on the list. Expect a runtime prompt on first record.
-- **Codec check**: opus-recorder is a WASM encoder, so it does not depend on the WebView's
-  `MediaRecorder` codec support — this is the main reason to prefer it over
-  `MediaRecorder('audio/webm;codecs=opus')`, whose availability varies across WKWebView/WebKitGTK
-  and which produces webm that some Matrix clients will not inline-play.
-
-## Definition of done
-
-- Record → preview → send in an unencrypted **and** an encrypted room, on desktop and Android.
-- The event carries all five MSC keys; Element Web renders it as a voice message with our waveform.
-- Voice messages sent from Element render in Prinny with waveform, duration and seek.
-- Cancel mid-recording releases the mic (no lingering capture indicator / no lingering Android
-  foreground-service mic type).
-- Recording stops and uploads cleanly when the app is backgrounded on Android.
+Not checked here: the plan's runtime definition of done (Element rendering our waveform, Android
+backgrounding mid-recording). Those need a device.
