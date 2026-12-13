@@ -147,9 +147,9 @@ jobs:
       # The link-preview fallback's HTML meta parser (it once looped forever on
       # any self-closing `<meta … />`, pinning a core per previewed link) and
       # the vxtwitter command's tweet-id validation.
-      - name: cargo test (og_preview, vxtwitter)
+      - name: cargo test (og_preview, vxtwitter, location_intent)
         working-directory: src-tauri
-        run: cargo test --lib -- og_preview vxtwitter
+        run: cargo test --lib -- og_preview vxtwitter location_intent
 
   # ── Auto-create release (main push auto-versions, tag push uses tag) ──
   create-release:

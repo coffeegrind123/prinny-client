@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-arm-location-intent"
+description = "Enables the arm_location_intent command without any pre-configured scope."
+commands.allow = ["arm_location_intent"]
+
+[[permission]]
+identifier = "deny-arm-location-intent"
+description = "Denies the arm_location_intent command without any pre-configured scope."
+commands.deny = ["arm_location_intent"]

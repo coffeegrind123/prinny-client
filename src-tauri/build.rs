@@ -34,6 +34,7 @@ const APP_COMMANDS: &[&str] = &[
     "send_windows_message_toast",
     "arm_capture_intent",
     "set_capture_session",
+    "arm_location_intent",
     "set_content_protection",
     "start_rich_presence_bridge",
     "stop_rich_presence_bridge",

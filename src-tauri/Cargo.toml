@@ -83,6 +83,12 @@ tauri-plugin-single-instance = "2"
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "=3.1.0", features = ["v2_38"] }
 
+# macOS only: location.rs adds a geolocation-permission method to wry's
+# WKUIDelegate class at runtime. Same versions wry already resolves.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "=0.58.0", features = ["Win32_UI_Shell", "Win32_System_Com", "Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
 tauri-winrt-notification = "0.7"

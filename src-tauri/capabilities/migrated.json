@@ -78,6 +78,7 @@
     "allow-probe-push-gateway",
     "allow-arm-capture-intent",
     "allow-set-capture-session",
+    "allow-arm-location-intent",
     "allow-set-content-protection",
     {
       "identifier": "opener:allow-open-url",

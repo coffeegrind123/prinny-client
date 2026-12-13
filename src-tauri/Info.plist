@@ -9,6 +9,11 @@
   looks like the app crashing when you press record. Both are required before
   voice messages or calls can work on macOS at all.
 
+  Location: CoreLocation will not show its prompt without a usage string, so
+  "Share where I am" was refused silently. NSLocationUsageDescription is the
+  key macOS reads; the WhenInUse one is read by newer releases. See
+  src/location.rs for the WKWebView side.
+
   URL types: registers the `matrix:` scheme so links from other applications
   open a room or user here. The desktop deep-link plugin reads its scheme list
   from tauri.conf.json for Windows and Linux, but macOS resolves URL handlers
@@ -20,6 +25,10 @@
     <string>Prinny needs the microphone to record voice messages and to take part in calls.</string>
     <key>NSCameraUsageDescription</key>
     <string>Prinny needs the camera for video calls.</string>
+    <key>NSLocationUsageDescription</key>
+    <string>Prinny uses your location only when you choose to share where you are in a room.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Prinny uses your location only when you choose to share where you are in a room.</string>
     <key>CFBundleURLTypes</key>
     <array>
       <dict>

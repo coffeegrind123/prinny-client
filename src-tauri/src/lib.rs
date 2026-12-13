@@ -22,6 +22,7 @@ mod custom_css;
 mod reddit;
 mod vxtwitter;
 mod toggle_shortcut;
+mod location;
 
 // Paths the user actually dropped onto the window via the OS native drag-drop
 // path. `read_dropped_file` only reads paths that appear here, so a malicious
@@ -1533,7 +1534,8 @@ pub fn run() {
     {
         builder = builder
             .manage(CaptureIntent::default())
-            .manage(CaptureSession::default());
+            .manage(CaptureSession::default())
+            .manage(location::LocationIntent::default());
     }
 
     builder = builder
@@ -1577,6 +1579,7 @@ pub fn run() {
             send_windows_message_toast,
             arm_capture_intent,
             set_capture_session,
+            location::arm_location_intent,
             set_content_protection,
             rich_presence::start_rich_presence_bridge,
             rich_presence::stop_rich_presence_bridge,
@@ -1733,6 +1736,18 @@ pub fn run() {
                 })
                 .build()?;
 
+            // WKWebView denies geolocation unless its UI delegate answers a
+            // permission method wry does not implement. See location.rs.
+            #[cfg(target_os = "macos")]
+            {
+                let window = app
+                    .get_webview_window("main")
+                    .ok_or_else(|| "main window missing".to_string())?;
+                window.with_webview(|webview| {
+                    location::install_macos_geolocation(webview.inner());
+                })?;
+            }
+
             // WebKitGTK ships with media capture switched OFF, and denies every
             // permission request that nothing is connected to. Both are silent:
             // navigator.mediaDevices.getUserMedia simply rejects, which reads as
@@ -1744,7 +1759,7 @@ pub fn run() {
                 use webkit2gtk::glib::prelude::ObjectExt;
                 use webkit2gtk::{
                     PermissionRequestExt, SettingsExt, UserMediaPermissionRequest, WebContextExt,
-                    WebViewExt,
+                    GeolocationPermissionRequest, WebViewExt,
                 };
 
                 let window = app
@@ -1756,6 +1771,8 @@ pub fn run() {
                 let capture_intent = capture_intent as usize;
                 let capture_session =
                     app.state::<CaptureSession>().inner() as *const CaptureSession as usize;
+                let location_intent = app.state::<location::LocationIntent>().inner()
+                    as *const location::LocationIntent as usize;
 
                 window.with_webview(move |webview| {
                     let wv = webview.inner();
@@ -1793,8 +1810,29 @@ pub fn run() {
                     }
 
                     wv.connect_permission_request(move |_wv, request| {
+                        if request.is::<GeolocationPermissionRequest>() {
+                            // Same reasoning as capture below: WebKitGTK does
+                            // not say which frame asked, so only a request
+                            // inside the one-shot window our location picker
+                            // opens is granted. A call's capture session does
+                            // not cover it. See location.rs.
+                            // SAFETY: as for the capture state below.
+                            let intent = unsafe {
+                                &*(location_intent as *const location::LocationIntent)
+                            };
+                            if intent.take() {
+                                request.allow();
+                            } else {
+                                eprintln!(
+                                    "[prinny] denied a geolocation request that our UI did not ask for"
+                                );
+                                request.deny();
+                            }
+                            return true;
+                        }
+
                         if !request.is::<UserMediaPermissionRequest>() {
-                            // Geolocation, notifications, pointer lock, DRM,
+                            // Notifications, pointer lock, DRM,
                             // media-key-system: none of these are asked for by
                             // our own UI today, and a silent grant is worse than
                             // a feature that visibly does not work yet.

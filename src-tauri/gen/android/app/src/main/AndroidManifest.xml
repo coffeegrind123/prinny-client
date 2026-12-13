@@ -19,11 +19,25 @@
          only matters from Android 12+; declared as not-required so older
          devices can install without the feature. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- "Share where I am" (static location and live location sharing).
+         wry's RustWebChromeClient only asks for the location permissions the
+         manifest declares, and grants nothing when it declares none, so
+         without these navigator.geolocation always failed with
+         PERMISSION_DENIED. MainActivity's chrome client still refuses any
+         origin but our own frontend. COARSE is declared beside FINE so
+         Android 12+ can offer "approximate". -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
     <!-- Camera/mic are optional — most users will only use voice, and TV
          devices generally lack a camera. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- ACCESS_FINE_LOCATION implies a required GPS feature; location is
+         optional, so devices without one can still install. -->
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.location.network" android:required="false" />
 
     <!-- Package visibility (Android 11+): without this, queryIntentActivities
          in CustomCssEditorPlugin.kt sees no editors at all and custom CSS's
