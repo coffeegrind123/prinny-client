@@ -1,0 +1,251 @@
+#!/usr/bin/env bash
+# Throwaway MatrixRTC stack for testing calls in the real web client: Synapse
+# with `matrix_rtc` transports, a LiveKit SFU, and lk-jwt-service as an
+# application service, the way Synapse >= 1.167 deployments run it. See
+# context/live-testing.md, "Calls (Synapse + LiveKit)". Conduit (homeserver.sh)
+# has no MatrixRTC.
+#
+#   call.sh up      start everything, register alice + bob, create a shared room
+#   call.sh status  the room's call members (m.rtc.member / org.matrix.msc3401.call.member) and LiveKit rooms
+#   call.sh down    remove the containers, the network and the volumes
+#
+# Flow under test: Element Call asks the client for transports
+# (CallWidgetDriver.getRtcTransports -> /rtc/transports, `m.livekit` with an
+# SFU url), then for a token over the widget API (getRtcLivekitToken, MSC4533);
+# Synapse forwards /rtc/livekit/* to lk-jwt-service (MSC4512), which creates
+# the LiveKit room and signs the token.
+#
+# Media: LiveKit advertises one fixed address on its own Docker network. Inside
+# the dev container, this container is attached to that network so Chrome can
+# reach it over UDP; `down` detaches it again. Outside a container, the media
+# ports are published on 127.0.0.1 instead.
+#
+# Synapse sits behind Caddy (the client only talks https to a homeserver);
+# accept its certificate once per fresh `up`, as for synapse.sh.
+set -euo pipefail
+
+NET=prinny-call
+SUBNET=10.213.77.0/24
+LK_IP=10.213.77.10
+SYN=prinny-call-synapse
+LK=prinny-call-livekit
+JWT=prinny-call-jwt
+PROXY=prinny-call-caddy
+VOL=prinny-call-synapse
+CFG=prinny-call-config
+PORT=${PRINNY_CALL_HS_PORT:-8250}
+LK_PORT=${PRINNY_CALL_LK_PORT:-7880}
+LK_KEY=prinny-live
+LK_SECRET=prinny-live-test-secret-0123456789abcdef
+AS_TOKEN=prinny-live-as-token
+HS_TOKEN=prinny-live-hs-token
+PASSWORD=livetest
+DIR=${PRINNY_LIVE_DIR:-/tmp/prinny-live-test}
+
+if [ -f /.dockerenv ]; then
+  HOST=host.docker.internal
+  SELF=$(hostname)
+else
+  HOST=127.0.0.1
+  SELF=
+fi
+HS="https://$HOST:$PORT"
+# The same string for the browser and for lk-jwt-service (which turns ws:// into
+# http:// for LiveKit's API): both reach it through the published port.
+LK_URL="ws://$HOST:$LK_PORT"
+
+wait_ready() {
+  for _ in $(seq 1 90); do
+    if curl -skf --max-time 2 "$HS/_matrix/client/versions" >/dev/null; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "Synapse did not answer at $HS — docker logs $SYN / $PROXY" >&2
+  exit 1
+}
+
+login() {
+  curl -sk -X POST "$HS/_matrix/client/v3/login" -H 'Content-Type: application/json' \
+    -d "{\"type\":\"m.login.password\",\"identifier\":{\"type\":\"m.id.user\",\"user\":\"$1\"},\"password\":\"$PASSWORD\",\"initial_device_display_name\":\"live-test\"}" |
+    jq --arg hs "$HS" '{user_id, access_token, device_id, hs_base_url: $hs}'
+}
+
+write_configs() {
+  docker volume create "$CFG" >/dev/null
+  docker run --rm -i -v "$CFG:/cfg" alpine sh -c 'cat > /cfg/registration.yaml' <<EOF
+id: lk-jwt-service
+as_token: "$AS_TOKEN"
+hs_token: "$HS_TOKEN"
+sender_localpart: _lk_jwt_service
+namespaces:
+  users:
+    - exclusive: false
+      regex: ".*"
+url: null
+io.element.msc4502.scopes: ["urn:matrix:client:io.element.msc4502:rooms:is_joined"]
+io.element.msc4512.proxy_prefix: "rtc/livekit"
+io.element.msc4512.proxy_url: "http://$JWT:8080"
+EOF
+  docker run --rm -i -v "$CFG:/cfg" alpine sh -c 'cat > /cfg/livekit.yaml' <<EOF
+port: 7880
+rtc:
+  tcp_port: 7881
+  port_range_start: 50100
+  port_range_end: 50120
+  use_external_ip: false
+  node_ip: $NODE_IP
+keys:
+  $LK_KEY: $LK_SECRET
+room:
+  auto_create: false
+webhook:
+  api_key: $LK_KEY
+  urls:
+    - http://$JWT:8080/sfu_webhook
+logging:
+  level: info
+EOF
+}
+
+write_synapse() {
+  docker volume create "$VOL" >/dev/null
+  docker run --rm -v "$VOL:/data" -e SYNAPSE_SERVER_NAME=localhost -e SYNAPSE_REPORT_STATS=no \
+    matrixdotorg/synapse:latest generate >/dev/null
+  # The generated file ends without a newline; the blank line keeps the first
+  # key out of the trailing comment.
+  docker run --rm -i -v "$VOL:/data" alpine sh -c 'cat >> /data/homeserver.yaml' <<EOF
+
+public_baseurl: $HS/
+app_service_config_files:
+  - /cfg/registration.yaml
+experimental_features:
+  msc3266_enabled: true
+  msc4143_enabled: true
+  msc4222_enabled: true
+  msc4502_enabled: true
+  msc4512_enabled: true
+max_event_delay_duration: 24h
+matrix_rtc:
+  transports:
+    - type: m.livekit
+      url: $LK_URL
+  advertise_msc4195_stable: true
+rc_message:
+  per_second: 100
+  burst_count: 200
+rc_delayed_event_mgmt:
+  per_second: 100
+  burst_count: 200
+rc_login:
+  address: { per_second: 100, burst_count: 100 }
+  account: { per_second: 100, burst_count: 100 }
+EOF
+}
+
+cmd_up() {
+  if [ -n "$SELF" ]; then
+    NODE_IP=$LK_IP
+  else
+    NODE_IP=127.0.0.1
+  fi
+
+  if ! docker network inspect "$NET" >/dev/null 2>&1; then
+    docker network create --subnet "$SUBNET" "$NET" >/dev/null
+  fi
+  if [ -n "$SELF" ] && ! docker inspect "$SELF" --format '{{json .NetworkSettings.Networks}}' | grep -q "\"$NET\""; then
+    docker network connect "$NET" "$SELF"
+  fi
+
+  docker volume inspect "$CFG" >/dev/null 2>&1 || write_configs
+  docker volume inspect "$VOL" >/dev/null 2>&1 || write_synapse
+
+  local media=()
+  if [ -z "$SELF" ]; then
+    media=(-p 127.0.0.1:7881:7881 -p 127.0.0.1:50100-50120:50100-50120/udp)
+  fi
+
+  start_or_run "$LK" --network "$NET" --ip "$LK_IP" -p "127.0.0.1:${LK_PORT}:7880" "${media[@]}" \
+    -v "$CFG:/cfg:ro" livekit/livekit-server:latest --config /cfg/livekit.yaml
+  start_or_run "$JWT" --network "$NET" --add-host host.docker.internal:host-gateway \
+    -v "$CFG:/cfg:ro" \
+    -e LIVEKIT_URL="$LK_URL" -e LIVEKIT_KEY="$LK_KEY" -e LIVEKIT_SECRET="$LK_SECRET" \
+    -e LIVEKIT_HS_SERVER_NAME=localhost -e LIVEKIT_AS_REGISTRATION_FILE=/cfg/registration.yaml \
+    -e LIVEKIT_CS_API_URL_OVERRIDES="localhost=http://$SYN:8008" -e LIVEKIT_LOG_LEVEL=debug \
+    ghcr.io/element-hq/lk-jwt-service:latest
+  start_or_run "$SYN" --network "$NET" -v "$VOL:/data" -v "$CFG:/cfg:ro" matrixdotorg/synapse:latest
+  start_or_run "$PROXY" --network "$NET" -p "127.0.0.1:${PORT}:${PORT}" caddy:2 \
+    caddy reverse-proxy --from "https://host.docker.internal:${PORT}" --to "$SYN:8008" --internal-certs
+
+  wait_ready
+  seed
+  echo "Synapse at $HS (server name localhost), LiveKit at $LK_URL, media on $NODE_IP"
+}
+
+start_or_run() {
+  local name=$1
+  shift
+  if docker ps -a --format '{{.Names}}' | grep -qx "$name"; then
+    docker start "$name" >/dev/null
+  else
+    docker run -d --name "$name" "$@" >/dev/null
+  fi
+}
+
+seed() {
+  mkdir -p "$DIR"
+  for u in alice bob; do
+    docker exec "$SYN" register_new_matrix_user -c /data/homeserver.yaml -u "$u" -p "$PASSWORD" --no-admin \
+      http://localhost:8008 >/dev/null 2>&1 || true
+  done
+  [ -s "$DIR/call-alice.json" ] || login alice >"$DIR/call-alice.json"
+  [ -s "$DIR/call-bob.json" ] || login bob >"$DIR/call-bob.json"
+  [ -s "$DIR/call-room.txt" ] && return 0
+
+  local a b room
+  a=$(jq -r .access_token "$DIR/call-alice.json")
+  b=$(jq -r .access_token "$DIR/call-bob.json")
+  # Members may join calls, as in rooms made with Create Room
+  # (create-room/utils.ts); the preset's default of 50 says "no permission".
+  room=$(curl -sk -X POST "$HS/_matrix/client/v3/createRoom" -H "Authorization: Bearer $a" \
+    -H 'Content-Type: application/json' \
+    -d '{"name":"Call Test","preset":"private_chat","invite":["@bob:localhost"],
+      "power_level_content_override":{"events":{"org.matrix.msc3401.call.member":0,"m.rtc.member":0}}}' |
+    jq -r .room_id)
+  curl -sk -X POST "$HS/_matrix/client/v3/join/$room" -H "Authorization: Bearer $b" \
+    -H 'Content-Type: application/json' -d '{}' >/dev/null
+  echo "$room" >"$DIR/call-room.txt"
+  echo "room $room; sessions $DIR/call-alice.json $DIR/call-bob.json"
+}
+
+cmd_status() {
+  local a room
+  a=$(jq -r .access_token "$DIR/call-alice.json")
+  room=$(cat "$DIR/call-room.txt")
+  echo "call member state in $room:"
+  curl -sk "$HS/_matrix/client/v3/rooms/$room/state" -H "Authorization: Bearer $a" |
+    jq -c '.[] | select(.type | test("call.member|rtc.member")) | {type, state_key, sender, live: (.content | length > 0)}'
+  echo "LiveKit rooms:"
+  docker logs "$LK" 2>&1 | grep -E 'participant (joined|active|closing)|room (started|closed)' | tail -10 || true
+}
+
+cmd_down() {
+  docker rm -f "$PROXY" "$SYN" "$JWT" "$LK" >/dev/null 2>&1 || true
+  docker volume rm "$VOL" "$CFG" >/dev/null 2>&1 || true
+  if [ -n "$SELF" ]; then
+    docker network disconnect "$NET" "$SELF" >/dev/null 2>&1 || true
+  fi
+  docker network rm "$NET" >/dev/null 2>&1 || true
+  rm -f "$DIR/call-alice.json" "$DIR/call-bob.json" "$DIR/call-room.txt"
+  echo "removed the call stack"
+}
+
+case "${1:-}" in
+  up) cmd_up ;;
+  status) cmd_status ;;
+  down) cmd_down ;;
+  *)
+    sed -n '2,11p' "$0"
+    exit 2
+    ;;
+esac

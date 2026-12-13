@@ -158,6 +158,61 @@ admin's password is in the script).
 
 `synapse.sh down` removes the containers, the volume and the network.
 
+## Calls (Synapse + LiveKit)
+
+Conduit has no MatrixRTC, so calls run against `scripts/live-test/call.sh`:
+Synapse 1.167+ with `matrix_rtc` transports, a LiveKit SFU, and
+lk-jwt-service as an application service (Synapse forwards
+`/rtc/livekit/*` to it). That is the current deployment shape, so a call
+exercises our whole path: `CallWidgetDriver.getRtcTransports` (the
+`/rtc/transports` endpoint) and `getRtcLivekitToken` (MSC4533).
+
+```bash
+scripts/live-test/call.sh up       # alice + bob, room "Call Test"; sessions in $PRINNY_LIVE_DIR/call-*.json
+scripts/live-test/call.sh status   # call member state events + LiveKit joins
+scripts/live-test/call.sh down     # also detaches this container from the call network
+```
+
+Media goes over UDP straight to LiveKit at a fixed address on the
+`prinny-call` Docker network; `up` attaches the dev container to it (and
+`down` detaches it). Signalling is `ws://host.docker.internal:7880`, plain
+ws, which a page on `http://127.0.0.1` may use.
+
+A call needs two sessions and a camera, which the browser MCP cannot give
+(no launch flags). Start your own Chrome on the Xvfb display:
+
+```bash
+google-chrome-stable --no-sandbox --remote-debugging-port=9411 \
+  --user-data-dir=$PRINNY_LIVE_DIR/chrome --use-fake-device-for-media-stream \
+  --use-fake-ui-for-media-stream --ignore-certificate-errors \
+  --no-first-run --window-size=1400,900 http://127.0.0.1:5199/ &
+curl -s -X PUT "127.0.0.1:9411/json/new?http://localhost:5199/"   # second origin = second session
+export CDP_PORT=9411
+CDP_PAGE=127.0.0.1:5199 node scripts/live-test/cdp.mjs login $PRINNY_LIVE_DIR/call-alice.json
+CDP_PAGE=localhost:5199 node scripts/live-test/cdp.mjs login $PRINNY_LIVE_DIR/call-bob.json
+CDP_PAGE=127.0.0.1:5199 node scripts/live-test/cdp.mjs shot /path/a.png   # look with Read
+```
+
+`127.0.0.1` and `localhost` are different origins, so the two tabs keep
+separate sessions; both count as secure contexts for `getUserMedia`.
+`--ignore-certificate-errors` replaces the `thisisunsafe` step. The fake
+camera shows a green test pattern with a running clock, so a frozen remote
+video is visible in a screenshot.
+
+Check results on the server as well as on screen: `call.sh status` lists the
+member events, and `docker logs prinny-call-livekit` shows `participant
+active` with the selected ICE pair and `mediaTrack published` per track.
+
+The seeded room lets members send call member events (power level 0), like a
+room made with Create Room (`create-room/utils.ts`). A room made through the
+API with a preset alone leaves them at 50, and the client then correctly says
+"You don't have permission to join!".
+
+Only the front tab renders. A hidden tab runs no ResizeObserver callbacks
+(not even the first one `observe()` promises), so the call embed looks stuck
+after a resize there. Bring the tab forward before measuring layout:
+`curl -s 127.0.0.1:9411/json/activate/<id>` (ids from `/json`).
+
 ## Recipes that found real bugs
 
 **Emoji picked by keyboard lands at the start** (fixed in `focusEditorDOM`,

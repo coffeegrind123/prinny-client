@@ -22,11 +22,12 @@
  *   cdp.mjs hover <css>              move the pointer onto the element
  *   cdp.mjs composer                 composer text, DOM caret, focus, Slate model
  *   cdp.mjs eval <js>                evaluate an expression, print the value
+ *   cdp.mjs shot <file.png>          screenshot of the tab, for a Chrome the browser MCP did not start
  *
  * Env: CDP_PORT (default: found from the running Chrome's command line),
  *      CDP_PAGE (substring of the tab URL to drive, default ":5199").
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const PAGE_MATCH = process.env.CDP_PAGE ?? ':5199';
 
@@ -376,6 +377,13 @@ const main = async () => {
       case 'eval':
         console.log(JSON.stringify(await evaluate(cdp, args.join(' '))));
         break;
+      case 'shot': {
+        const res = await cdp.send('Page.captureScreenshot', { format: 'png' });
+        if (res.error) throw new Error(`captureScreenshot: ${res.error.message}`);
+        writeFileSync(args[0], Buffer.from(res.result.data, 'base64'));
+        console.log(args[0]);
+        break;
+      }
       default:
         throw new Error(`unknown command "${command}"`);
     }
