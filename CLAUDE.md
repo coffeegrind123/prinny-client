@@ -175,6 +175,8 @@ The cinny submodule is a fork of `cinnyapp/cinny`. Periodically we cherry-pick u
 
 **Tracking file:** `cinny/UPSTREAM_BACKPORT_LOG.md` — lists every upstream commit since our fork point with `[x]` (backported) / `[-]` (skipped as noise) / `[~]` (partial) status. The last entry marked **START HERE** tells you which SHA to start from on the next sync.
 
+**We stay on matrix-js-sdk** (user decision, 13.12.2026). Upstream replaced it with its own SDK in `270b7131` (v5.0.0); we do not follow. Upstream commits written against their SDK are hand-ported only where the same bug or feature exists on our base, and logged `[-]` otherwise.
+
 ### Add upstream remote (one-time)
 
 ```bash
@@ -305,8 +307,6 @@ differently, so every item is re-derived against our code. Done four times so fa
 |---|---|---|---|
 | largelanguagemeowing/cinny | remote `meow` in `cinny/`, branch `fork/dev` | `port-decisions.md` (round 1), `meow-triage-2026-10-31.md` (round 2), `meow-triage-2026-11-10.md` (round 3), `meow-triage-2026-12-12.md` (round 4) | `f2e81120` (13.12.2026) |
 | SableClient/Sable-Legacy | `gh … --repo SableClient/Sable-Legacy` | `HANDOFF-gallery-and-sable-ports-2026-08-23.md` §3, `sable-triage-2026-10-31.md` | **finished** — frozen at 1.22.11; successor is a Rust/Svelte rewrite, not portable |
-
-Status of the round-2 implementation: `handoff/PORT-PLAN-2026-10-31.md`.
 
 ### How a round runs
 
