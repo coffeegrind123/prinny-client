@@ -31,7 +31,7 @@ Ranked by (user-visible value ÷ effort), highest first.
 |---|-----|--------|-------|
 | 1 | ~~**"Share where I am" on desktop/Android**~~ | S | **Done in code 13.12.2026** (prinny-client `953161e`, cinny `9710736`): Linux one-shot geolocation gate (`src-tauri/src/location.rs`), macOS private `_webView:requestGeolocationPermissionForFrame:decisionHandler:` added to wry's delegate (main frame only) + `NSLocation*` keys, Android `ACCESS_*_LOCATION`. Live shares now wait for a first fix. **Not yet run on a device**: see "Capture-permission plumbing status" |
 | 2 | ~~**Thread list + thread unreads**~~ | M | **Done 13.12.2026** (cinny `652abfd`), live-tested on Synapse 1.167 with two users: per-room thread list (All / My, `GET /threads`), per-thread unread badges, thread-scoped receipts, cross-room Threads activity menu, setting `threadRepliesInTimeline` (default on; off = Element behaviour with `thread_id: "main"` receipts). Built without the sdk's `threadSupport` mode — see §C |
-| 3 | **Report room / report user** | S | Only messages are reportable (`Message.tsx:765`). `useReportRoomSupported` already exists, used only for spam invites |
+| 3 | ~~**Report room / report user**~~ | S | **Done 19.12.2026** (cinny `807ecbd`), live-tested on Synapse 1.167 (rows in `room_reports` / `user_reports`, ignore list set): Report Room in the room-list and header menus, Report User in the profile ⋯ menu, stable or unstable endpoint per `/versions` (`utils/report.ts`). Correction: Element 1.12.36 has **no** Report User; that half goes beyond Element (spec v1.14, MSC4260). Synapse silently drops reports about users on other servers; the dialog says so |
 | 4 | **Bundled link previews in E2EE (MSC4095)** | S/M | Element 1.12.30 sends and reads `com.beeper.linkpreviews` (`utils/messages.ts:253`). We neither send nor read it; encrypted rooms fall back to client-side fetches |
 | 5 | **Remaining slash commands** | S | Missing: `help`, `msg`, `spoiler`, `jumptodate`, `verify`, `devtools`, `addwidget`, `holdcall`/`unholdcall`. Each maps to UI we already have |
 | 6 | **Bulk redact (remove recent messages)** | S/M | Moderation. Nothing exists |
@@ -71,7 +71,7 @@ Everything else is enumerated below by area.
 | Edit history | `MessageEditHistoryDialog.tsx` + word diff | `app/features/room/message/EditHistoryPrompt.tsx`, server-fetched; no word diff | parity-ish |
 | Pinned messages | `PinnedMessagesCard.tsx` + `PinnedMessageBanner.tsx` | `app/features/room/room-pin-menu/` list | partial **by choice** — banner shipped in `b3946e0`, removed in `97a0ab3` after users found it in the way |
 | Report message | `ReportEventDialog.tsx` | `Message.tsx:765` | parity |
-| Report room / report user | `ReportRoomDialog.tsx`, user-info report | report-room only as "report all invites as spam" (`app/pages/client/inbox/Invites.tsx:671`) | **missing** |
+| Report room / report user | `ReportRoomDialog.tsx` (no user report in 1.12.36) | `components/report-prompt/`, `utils/report.ts`; room menus + profile ⋯ menu | **ours is ahead** (user reports) |
 | Bulk redact | `BulkRedactDialog.tsx` | — | missing (moderation) |
 | View source | yes | yes | parity |
 | Read receipts | avatar row | both styles + read times in "seen by" | **ours is ahead** |
