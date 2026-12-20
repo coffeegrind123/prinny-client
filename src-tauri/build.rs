@@ -43,6 +43,19 @@ const APP_COMMANDS: &[&str] = &[
     "custom_css_edit",
     "custom_css_stop",
     "set_toggle_window_shortcut",
+    "event_index_open",
+    "event_index_close",
+    "event_index_delete",
+    "event_index_delete_all",
+    "event_index_add",
+    "event_index_delete_events",
+    "event_index_delete_room",
+    "event_index_search",
+    "event_index_checkpoints",
+    "event_index_add_checkpoint",
+    "event_index_remove_checkpoint",
+    "event_index_indexed_rooms",
+    "event_index_stats",
 ];
 
 /// The Android plugins declared inline in `lib.rs` with

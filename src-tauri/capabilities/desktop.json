@@ -42,6 +42,19 @@
     "allow-stop-app-presence-server",
     "allow-custom-css-edit",
     "allow-custom-css-stop",
-    "allow-set-toggle-window-shortcut"
+    "allow-set-toggle-window-shortcut",
+    "allow-event-index-open",
+    "allow-event-index-close",
+    "allow-event-index-delete",
+    "allow-event-index-delete-all",
+    "allow-event-index-add",
+    "allow-event-index-delete-events",
+    "allow-event-index-delete-room",
+    "allow-event-index-search",
+    "allow-event-index-checkpoints",
+    "allow-event-index-add-checkpoint",
+    "allow-event-index-remove-checkpoint",
+    "allow-event-index-indexed-rooms",
+    "allow-event-index-stats"
   ]
 }

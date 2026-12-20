@@ -151,6 +151,14 @@ jobs:
         working-directory: src-tauri
         run: cargo test --lib -- og_preview vxtwitter location_intent
 
+      # The encrypted search index (src/event_index/): FTS5 queries, edits and
+      # redactions, filters, SQLCipher with a wrong key, and a check that no
+      # message text reaches the disk in the clear. On SQLCipher's CommonCrypto
+      # build here; the Windows and Linux builds compile its OpenSSL one.
+      - name: cargo test (event_index)
+        working-directory: src-tauri
+        run: cargo test --lib event_index
+
   # ── Auto-create release (main push auto-versions, tag push uses tag) ──
   create-release:
     needs: [typecheck, macos-check]

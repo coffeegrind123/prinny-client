@@ -23,6 +23,7 @@ mod reddit;
 mod vxtwitter;
 mod toggle_shortcut;
 mod location;
+mod event_index;
 
 // Paths the user actually dropped onto the window via the OS native drag-drop
 // path. `read_dropped_file` only reads paths that appear here, so a malicious
@@ -1544,6 +1545,7 @@ pub fn run() {
         .manage(custom_css::CustomCssWatch::default())
         .manage(DroppedPaths::default())
         .manage(HomeserverOrigin::default())
+        .manage(event_index::EventIndexState::default())
         // Record the real OS paths from each native drag-drop so that
         // `read_dropped_file` will only read files the user actually dropped.
         // Observer-only (returns unit), so it never interferes with the
@@ -1588,6 +1590,19 @@ pub fn run() {
             custom_css::custom_css_edit,
             custom_css::custom_css_stop,
             toggle_shortcut::set_toggle_window_shortcut,
+            event_index::event_index_open,
+            event_index::event_index_close,
+            event_index::event_index_delete,
+            event_index::event_index_delete_all,
+            event_index::event_index_add,
+            event_index::event_index_delete_events,
+            event_index::event_index_delete_room,
+            event_index::event_index_search,
+            event_index::event_index_checkpoints,
+            event_index::event_index_add_checkpoint,
+            event_index::event_index_remove_checkpoint,
+            event_index::event_index_indexed_rooms,
+            event_index::event_index_stats,
         ])
         // Registered AFTER single-instance and BEFORE localhost on purpose.
         // Plugin setups run in registration order, so by the time this probes

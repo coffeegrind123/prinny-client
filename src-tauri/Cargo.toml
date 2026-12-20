@@ -72,6 +72,11 @@ tauri-plugin-autostart = "2"
 # with minimize-to-tray: a hidden window looks like "not running", so every
 # click of the shortcut used to spawn another process.
 tauri-plugin-single-instance = "2"
+# Encrypted search index (src/event_index/): the keyring API, and randomness
+# for the index key. The SQLCipher build and the keyring backend differ per OS
+# and are in the per-OS blocks below.
+keyring-core = "1"
+getrandom = "0.3"
 
 # Linux only, and only to reach the WebView's own settings and permission
 # signals: WebKitGTK ships with `enable-media-stream` off and denies every
@@ -81,15 +86,29 @@ tauri-plugin-single-instance = "2"
 # `PlatformWebview::inner()` hands back a type from a different copy of the
 # bindings and nothing compiles.
 [target.'cfg(target_os = "linux")'.dependencies]
+# Search index (src/event_index/): SQLCipher with OpenSSL built from source and
+# linked statically, so the AppImage/deb need no particular libcrypto; the key
+# goes to the Secret Service over pure-Rust D-Bus (zbus, already in the graph),
+# so no libdbus either.
+rusqlite = { version = "0.44", features = ["bundled-sqlcipher-vendored-openssl"] }
+zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
 webkit2gtk = { version = "=3.1.0", features = ["v2_38"] }
 
 # macOS only: location.rs adds a geolocation-permission method to wry's
 # WKUIDelegate class at runtime. Same versions wry already resolves.
 [target.'cfg(target_os = "macos")'.dependencies]
+# Search index: SQLCipher on Apple's CommonCrypto (what `bundled-sqlcipher`
+# picks on Apple targets without OpenSSL), key in the login keychain.
+rusqlite = { version = "0.44", features = ["bundled-sqlcipher"] }
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
 objc2 = "0.6"
 block2 = "0.6"
 
 [target.'cfg(target_os = "windows")'.dependencies]
+# Search index: SQLCipher with OpenSSL built from source (static), key in the
+# Credential Manager. No regex-backed credential search is needed.
+rusqlite = { version = "0.44", features = ["bundled-sqlcipher-vendored-openssl"] }
+windows-native-keyring-store = { version = "1", default-features = false }
 windows = { version = "=0.58.0", features = ["Win32_UI_Shell", "Win32_System_Com", "Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
 tauri-winrt-notification = "0.7"
 
