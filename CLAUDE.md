@@ -982,8 +982,19 @@ footer read *"Nullsoft Install System v3.x"*. The same string lands in the
   blends either way. Do not give the header a dark ground.
 
 Regenerate both with `python3 scripts/make-nsis-art.py` (Pillow required). The
-script derives its palette from `src-tauri/icons/icon.png` and sets its type in
-Inter, the same face the webapp uses.
+script draws `src-tauri/icons/icon.png`, takes its palette from the logo, and sets
+its type in Inter, the same face the webapp uses (needs `fonttools` + `brotli` and
+`@fontsource/inter` in `cinny/node_modules`, or it falls back to DejaVu Sans).
+
+### The logo: one vector master
+
+`src-tauri/icons/prinny.svg` is the logo. Every other logo file is rendered from
+it by `python3 scripts/make-icons.py --site ../prinny.app` (Pillow + `resvg_py`):
+the Tauri icons (`icon.png`, `.ico`, `.icns`, Square*), the Android launcher icons
+and adaptive background colour, cinny's favicon, `prinny*.svg` and PWA/Apple icons,
+and prinny.app's landing assets. Run `make-nsis-art.py` after it. prinny.app's
+`/app/` copy picks the cinny files up on its next CI deploy. The WiX `.bmp`s are
+still upstream Cinny art and unused (no MSI is built).
 
 ## In-app updater (Windows, Linux, macOS)
 

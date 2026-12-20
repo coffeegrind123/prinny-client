@@ -40,11 +40,11 @@ ICON = os.path.join(REPO, "src-tauri", "icons", "icon.png")
 OUTDIR = os.path.join(REPO, "src-tauri", "nsis")
 FONTDIR = os.path.join(REPO, "cinny", "node_modules", "@fontsource", "inter", "files")
 
-# Sampled from src-tauri/icons/icon.png.
-INDIGO_DEEP = (32, 24, 64)      # Prinny's body, shadow side
-INDIGO_MID = (64, 48, 112)      # Prinny's body, lit side
-INDIGO_LIT = (96, 96, 176)      # highlight
-SCARF = (160, 64, 64)           # the scarf
+# Sampled from src-tauri/icons/prinny.svg (make-icons.py's palette).
+NAVY_DEEP = (12, 43, 90)        # Prinny's outline navy
+NAVY_MID = (20, 58, 129)        # Prinny's body, shadow side
+BLUE_LIT = (41, 100, 194)       # Prinny's body, lit side
+BEAK = (235, 207, 109)          # the beak
 CREAM = (240, 240, 240)         # belly / type on dark
 SLATE = (110, 105, 130)         # muted type on white
 LILAC = (196, 192, 220)         # muted type on dark
@@ -136,13 +136,13 @@ def make_header():
     canvas = Image.new("RGBA", (W * SS, H * SS), WHITE + (255,))
     draw = ImageDraw.Draw(canvas)
 
-    # Thin indigo rule along the bottom, tying the tile to the sidebar art
+    # Thin navy rule along the bottom, tying the tile to the sidebar art
     # without putting a hard edge against the white strip.
-    draw.rectangle([0, (H - 2) * SS, W * SS, H * SS], fill=INDIGO_MID + (255,))
+    draw.rectangle([0, (H - 2) * SS, W * SS, H * SS], fill=NAVY_MID + (255,))
 
     canvas.alpha_composite(logo(44 * SS), (8 * SS, 4 * SS))
 
-    draw.text((58 * SS, 16 * SS), "Prinny", font=font(800, 17 * SS), fill=INDIGO_DEEP + (255,))
+    draw.text((58 * SS, 16 * SS), "Prinny", font=font(800, 17 * SS), fill=NAVY_DEEP + (255,))
     draw.text((59 * SS, 34 * SS), "Matrix client", font=font(400, 8 * SS), fill=SLATE + (255,))
 
     save_bmp(flatten(canvas.resize((W, H), Image.LANCZOS), WHITE), "header.bmp", (W, H))
@@ -151,7 +151,7 @@ def make_header():
 def make_sidebar():
     """164x314 full-bleed panel for the Welcome and Finish pages."""
     W, H = 164, 314
-    canvas = vertical_gradient((W * SS, H * SS), INDIGO_DEEP, INDIGO_MID).convert("RGBA")
+    canvas = vertical_gradient((W * SS, H * SS), NAVY_DEEP, NAVY_MID).convert("RGBA")
 
     # Soft radial highlight so the mark doesn't sit flat on the gradient.
     glow = Image.new("RGBA", (W * SS, H * SS), (0, 0, 0, 0))
@@ -160,7 +160,7 @@ def make_sidebar():
     for i in range(28, 0, -1):
         t = i / 28
         rr = int(r * (0.55 + 0.45 * t))
-        gd.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], fill=INDIGO_LIT + (int(7 * (1 - t)),))
+        gd.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], fill=BLUE_LIT + (int(7 * (1 - t)),))
     canvas = Image.alpha_composite(canvas, glow)
     draw = ImageDraw.Draw(canvas)
 
@@ -175,11 +175,11 @@ def make_sidebar():
     centered("A Matrix client that", tag, 226 * SS, LILAC + (255,))
     centered("actually feels native", tag, 240 * SS, LILAC + (255,))
 
-    # Scarf-coloured rule under the tagline, so the panel reads as Prinny
+    # Beak-coloured rule under the tagline, so the panel reads as Prinny
     # rather than as a generic dark installer sidebar.
-    draw.rectangle([70 * SS, 264 * SS, 94 * SS, 266 * SS], fill=SCARF + (255,))
+    draw.rectangle([70 * SS, 264 * SS, 94 * SS, 266 * SS], fill=BEAK + (255,))
 
-    save_bmp(flatten(canvas.resize((W, H), Image.LANCZOS), INDIGO_DEEP), "sidebar.bmp", (W, H))
+    save_bmp(flatten(canvas.resize((W, H), Image.LANCZOS), NAVY_DEEP), "sidebar.bmp", (W, H))
 
 
 if __name__ == "__main__":
