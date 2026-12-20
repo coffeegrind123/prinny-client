@@ -442,6 +442,14 @@ impl Store {
     /// overwritten here: the caller decides.
     pub fn open(dir: &Path, key: &[u8; 32], tokenizer: Tokenizer) -> Result<(Store, OpenInfo)> {
         fs::create_dir_all(dir)?;
+        // Owner-only, as SQLite creates its files with the umask (0644 seen on
+        // a live Linux run). The contents are encrypted either way; this keeps
+        // other local accounts from even copying them.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+        }
         let path = dir.join(DB_FILE);
         let existed = path.exists();
 
@@ -1456,6 +1464,16 @@ mod tests {
             assert!(!String::from_utf8_lossy(&bytes).contains(marker));
         }
         assert!(found_any);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn index_directory_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::new("mode");
+        let _store = open(&dir, Tokenizer::Words);
+        let mode = fs::metadata(&dir.0).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700);
     }
 
     #[test]
