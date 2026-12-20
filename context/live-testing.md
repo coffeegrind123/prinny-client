@@ -213,6 +213,58 @@ Only the front tab renders. A hidden tab runs no ResizeObserver callbacks
 after a resize there. Bring the tab forward before measuring layout:
 `curl -s 127.0.0.1:9411/json/activate/<id>` (ids from `/json`).
 
+## OAuth homeserver (Synapse + MAS)
+
+What only an OAuth-delegated homeserver has: sign in with QR (MSC4108, 2024 version), the device
+authorization grant, rotating refresh tokens. Synapse refuses `msc4108_enabled` unless
+`matrix_authentication_service` is on, so neither Conduit nor `call.sh` can serve it.
+
+```bash
+scripts/live-test/oauth.sh up          # Postgres, MAS, Synapse, Caddy; alice + bob registered in MAS
+scripts/live-test/oauth.sh login alice # compat password login (through MAS), session JSON on stdout
+scripts/live-test/oauth.sh logs
+scripts/live-test/oauth.sh down        # containers, network and volumes
+```
+
+Homeserver `https://host.docker.internal:8260`, MAS `https://host.docker.internal:8261`, both behind
+Caddy's internal CA (start your Chrome with `--ignore-certificate-errors`, as for calls). The server
+name is `host.docker.internal:8260`, not `localhost`: a signed-in device names its server in the QR
+protocol, and the new device resolves that name through `/.well-known/matrix/client`, which Synapse
+serves at the public host. With `localhost` the sign in stops with "QR code sign in not available".
+Compat `/login`, `/logout` and `/refresh` are routed to MAS; a compat session is not OAuth-native
+(no refresh token).
+
+**The other device** is `scripts/live-test/qr-peer/` (`npm install` there once). `peer.mjs` runs
+the same matrix-js-sdk and crypto WASM as the client (from `cinny/node_modules`) and reads the QR
+code from a screenshot, so it decodes what Prinny actually renders. Two drivers run a whole flow:
+
+```bash
+export PRINNY_LIVE_DIR=... CDP_PORT=<your Chrome's debug port>
+bash scripts/live-test/qr-peer/link.sh     # Link New Device, from Settings > Devices on 127.0.0.1:5199
+bash scripts/live-test/qr-peer/signin.sh   # Sign in with QR code, on the login page at localhost:5199
+```
+
+Both need a MAS tab open in that Chrome. `link.sh` needs Prinny signed in on 127.0.0.1 with
+cross-signing set up and MAS signed in as the same user. `signin.sh` registers a new user each run
+(the peer's identity lives in memory, and replacing cross-signing keys needs MAS's approval).
+
+Timing is the hard part. **Synapse gives an MSC4108 session 60 s from creation and never extends
+it** (measured: the `Expires` header is creation + 60 s on POST, PUT and GET; `msc4108_session_ttl`
+does not exist, only `msc4388_session_ttl` for the 2025 version), and the sdk cancels on that
+timer. Scanning, the check code, the MAS approval and the secrets must all fit. The peer loads
+the sdk and WASM before the code is shown (about 20 s off the 9p mount) and waits for the
+screenshot file. A real run takes about 16 s.
+
+**MAS 1.31 asks for the user code by hand.** `device_code_user_code_auto_fill_enabled` defaults
+to false, so the device authorization answer has no `verification_uri_complete` and `/link`
+ignores `?code=`. The approving user types the code the new device shows, then ticks "Yes, I
+confirm" and presses Grant access on `/device/<id>`.
+
+Check results on the server: `/keys/query` for the master key (equal to the one the peer received
+or sent) and the device's signature by the self-signing key. To watch token refreshes, attach a
+CDP session to each tab with `Network.enable`. The `oauth2/token` request body shows which refresh
+token was spent; a refresh token spent twice is the multi-tab bug. MAS access tokens live 5 min.
+
 ## Recipes that found real bugs
 
 **Emoji picked by keyboard lands at the start** (fixed in `focusEditorDOM`,
@@ -309,6 +361,8 @@ which submits because nothing moves. Measure the button's `y` before and after.
 | `cdp.mjs type` drops `.` or `-`, or moves the caret (before `2a4d246`) | the char code was sent as the virtual key code: `.` = 46 = Delete, `-` = Insert, `( & % '` arrows, `$ #` Home/End | fixed; re-check with a textarea: type every printable ASCII char and compare the value |
 | a click on something below the fold did nothing (before the scroll fix) | the point was outside the viewport | `cdp.mjs click` now scrolls an off-screen target to the centre first, and warns when something else covers its centre |
 | a new build does not show up after `goto` | `goto` to the same page with another `#/…` route does not reload, and the service worker serves the old bundle | `cdp.mjs reload`; check the version in the page footer |
+| two tabs of one origin disagree about a value just written to localStorage | each Chromium renderer holds its own copy; other tabs' writes arrive later | anything tabs must agree on under a lock belongs in IndexedDB (see `cinny/src/client/oauthTokens.ts`) |
+| a peer that `close()`s the rendezvous right after sending loses its last message | the receiver polls every second and reads 404 after the DELETE | let the rendezvous expire, as Element's existing-device side does |
 | a dialog cannot be found by `[role=dialog]` | folds' `Dialog` carries no role | find it by text (`innerText.includes(…)`), tag buttons with `data-t` |
 | `emoji` / other toolbar buttons have no stable selector | icon-only buttons with no label | tag them first with `eval`, e.g. walk up from `[data-slate-editor]` to the container holding the `button[aria-pressed]`s and set `data-t` on the one you want |
 

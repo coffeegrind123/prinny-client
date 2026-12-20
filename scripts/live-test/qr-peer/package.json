@@ -1,0 +1,10 @@
+{
+  "name": "prinny-qr-peer",
+  "private": true,
+  "description": "The other device for live-testing sign in with QR (MSC4108); see context/live-testing.md",
+  "type": "module",
+  "dependencies": {
+    "jsqr": "1.4.0",
+    "pngjs": "7.0.0"
+  }
+}
