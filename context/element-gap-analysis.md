@@ -202,7 +202,7 @@ additionally has:
 |---|---|---|---|
 | Tray, window state, single instance, badge/overlay | yes | yes | parity (ours has Windows `SetOverlayIcon`) |
 | Auto-updater | yes | yes (`release.json`) | parity |
-| Spell check with language picker | `spellcheck.ts`, `SpellCheckSettings.tsx` | Linux on, system languages (`lib.rs:1790`); WebView2/WKWebView defaults; no picker | partial |
+| Spell check with language picker | `spellcheck.ts`, `SpellCheckSettings.tsx` | Harper for English on every platform (`cinny/src/app/spellcheck/`), with a dialect picker and dictionary; other languages use the system checker: Linux on, system languages (`lib.rs:1790`), WebView2/WKWebView defaults | parity (no picker for the system checker's languages) |
 | Auto-launch at login | `Electron.autoLaunch` | `tauri_plugin_autostart` (`lib.rs:1643`), toggle in `General.tsx:1399`, starts minimized | parity |
 | Warn before exit | `Electron.warnBeforeExit` | — (we minimise to tray) | n/a |
 | Menu bar | yes | none: `src-tauri/src/menu.rs` is not compiled (`// mod menu;`, `lib.rs:6`) | minor |
