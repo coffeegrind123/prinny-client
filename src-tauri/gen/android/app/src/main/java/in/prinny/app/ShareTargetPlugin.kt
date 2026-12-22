@@ -13,7 +13,8 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
-import java.io.ByteArrayOutputStream
+import java.io.FileNotFoundException
+import java.io.InputStream
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
@@ -21,6 +22,16 @@ import java.util.concurrent.atomic.AtomicLong
 class ReadSharedFileArgs {
     lateinit var token: String
 }
+
+/** One file of the current share. The stream opens on the first chunk read. */
+private class SharedFile(val uri: Uri) {
+    var stream: InputStream? = null
+    var name = ""
+    var mime = ""
+    var bytesRead = 0L
+}
+
+private class SharedFileTooLargeException : Exception()
 
 /**
  * Android share-sheet target.
@@ -40,8 +51,9 @@ class ReadSharedFileArgs {
  *
  * So the URIs stay in Kotlin. Each one received in a share is filed under a
  * freshly minted opaque token, and `readSharedFile` accepts only a token. A
- * token is consumed on use and every outstanding token is dropped when a new
- * share arrives — one share authorises exactly one read of each of its files.
+ * token is good for one front-to-back read and every outstanding token is
+ * dropped when a new share arrives — one share authorises exactly one read of
+ * each of its files.
  * This is the same shape as the desktop side's `DroppedPaths` set in
  * `src-tauri/src/lib.rs`, for the same reason.
  */
@@ -54,14 +66,19 @@ class ShareTargetPlugin(private val activity: Activity) : Plugin(activity) {
          * Upper bound on one shared file.
          *
          * Deliberately far below the desktop `DROPPED_FILE_MAX_BYTES` (512
-         * MiB). The bytes cross the JNI/JSON bridge as base64, which inflates
-         * them by 4/3 and materialises the file in memory several times over —
-         * as a byte array here, as a base64 String here, as a JS string, and
-         * again as the decoded Uint8Array. A phone does not have the headroom
-         * a desktop does, and Matrix homeservers cap uploads well below this
-         * anyway.
+         * MiB). A phone does not have the headroom a desktop does, and Matrix
+         * homeservers cap uploads well below this anyway.
          */
         private const val MAX_SHARED_FILE_BYTES = 100L * 1024L * 1024L
+
+        /**
+         * How much of a file crosses the bridge per call.
+         *
+         * Each chunk exists several times over on the way (bytes, base64,
+         * JSON, UTF-16 String). Sending a file whole did that to all of it, and
+         * a 30 MiB one already ran out of a 192 MiB heap.
+         */
+        private const val CHUNK_BYTES = 2 * 1024 * 1024
 
         /** Shared text lands in a composer, not in a send — a cap is enough. */
         private const val MAX_SHARED_TEXT_CHARS = 32_768
@@ -84,24 +101,37 @@ class ShareTargetPlugin(private val activity: Activity) : Plugin(activity) {
         private var listenerReady = false
 
         /**
-         * Token -> content URI, for the URIs of the CURRENT share only.
+         * Token -> file, for the files of the CURRENT share only.
          *
          * Read and written from the main thread (intent delivery) and from the
          * reader thread (`readSharedFile`), so every access is synchronized on
          * the map itself.
          */
-        private val authorizedUris = LinkedHashMap<String, Uri>()
+        private val authorizedFiles = LinkedHashMap<String, SharedFile>()
         private val tokenSeq = AtomicLong(0)
 
         private fun mintToken(uri: Uri): String {
             val token = "s${tokenSeq.incrementAndGet()}"
-            synchronized(authorizedUris) { authorizedUris[token] = uri }
+            synchronized(authorizedFiles) { authorizedFiles[token] = SharedFile(uri) }
             return token
         }
 
-        /** Consumes the authorisation: a token is good for exactly one read. */
-        private fun takeUri(token: String): Uri? =
-            synchronized(authorizedUris) { authorizedUris.remove(token) }
+        private fun authorizedFile(token: String): SharedFile? =
+            synchronized(authorizedFiles) { authorizedFiles[token] }
+
+        /** Ends the authorisation: the file was read to its end, or failed. */
+        private fun revokeToken(token: String) {
+            val file = synchronized(authorizedFiles) { authorizedFiles.remove(token) }
+            file?.let { closeQuietly(it) }
+        }
+
+        private fun closeQuietly(file: SharedFile) {
+            try {
+                file.stream?.close()
+            } catch (err: Exception) {
+                Log.w(TAG, "Could not close a shared file", err)
+            }
+        }
 
         /**
          * A new share revokes the previous one's tokens. Without this, every
@@ -110,7 +140,15 @@ class ShareTargetPlugin(private val activity: Activity) : Plugin(activity) {
          * before it started pruning.
          */
         private fun revokeAllTokens() {
-            synchronized(authorizedUris) { authorizedUris.clear() }
+            val dropped = synchronized(authorizedFiles) {
+                authorizedFiles.values.toList().also { authorizedFiles.clear() }
+            }
+            dropped.forEach { closeQuietly(it) }
+        }
+
+        /** A new page is coming: stash shares until it calls jsReady. */
+        fun awaitListener() {
+            listenerReady = false
         }
 
         /**
@@ -231,14 +269,15 @@ class ShareTargetPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     /**
-     * Reads one shared file by token and returns it as base64 plus the
-     * metadata the frontend needs to rebuild a `File`.
+     * Returns the next chunk of a shared file as base64, plus the metadata the
+     * frontend needs to rebuild a `File`. The frontend calls it with the same
+     * token until `done`.
      */
     @Command
     fun readSharedFile(invoke: Invoke) {
-        val args = invoke.parseArgs(ReadSharedFileArgs::class.java)
-        val uri = takeUri(args.token)
-        if (uri == null) {
+        val token = invoke.parseArgs(ReadSharedFileArgs::class.java).token
+        val file = authorizedFile(token)
+        if (file == null) {
             // Distinguishable on purpose: "this token was never issued, or has
             // already been used" is a different failure from a read error, and
             // a single generic message for both is what makes this class of bug
@@ -249,76 +288,86 @@ class ShareTargetPlugin(private val activity: Activity) : Plugin(activity) {
 
         reader.execute {
             try {
-                val resolver = activity.contentResolver
-
-                var displayName: String? = null
-                var declaredSize: Long = -1
-                try {
-                    resolver.query(uri, null, null, null, null)?.use { cursor ->
-                        if (cursor.moveToFirst()) {
-                            val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                            if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
-                                displayName = cursor.getString(nameIdx)
-                            }
-                            val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
-                            if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
-                                declaredSize = cursor.getLong(sizeIdx)
-                            }
-                        }
-                    }
-                } catch (err: Throwable) {
-                    // A provider that refuses to be queried can still be
-                    // readable, so this is not fatal — we just lose the name.
-                    Log.w(TAG, "Could not query shared file metadata", err)
-                }
-
-                // Reject on the declared size before reading a byte, when the
-                // provider bothered to declare one.
-                if (declaredSize > MAX_SHARED_FILE_BYTES) {
-                    invoke.reject("shared file is larger than the ${MAX_SHARED_FILE_BYTES} byte limit")
+                val stream = file.stream ?: openSharedFile(file)
+                // A new share may have revoked the token during the open, when
+                // there was no stream yet for it to close.
+                if (authorizedFile(token) !== file) {
+                    closeQuietly(file)
+                    invoke.reject("share token was revoked by a newer share")
                     return@execute
                 }
 
-                val mime = resolver.getType(uri) ?: "application/octet-stream"
-                val name = sanitizeFileName(displayName ?: uri.lastPathSegment)
-
-                val stream = resolver.openInputStream(uri)
-                if (stream == null) {
-                    invoke.reject("could not open the shared file")
-                    return@execute
+                val chunk = ByteArray(CHUNK_BYTES)
+                var filled = 0
+                while (filled < chunk.size) {
+                    val read = stream.read(chunk, filled, chunk.size - filled)
+                    if (read <= 0) break
+                    filled += read
                 }
 
-                val bytes = stream.use { input ->
-                    val buffer = ByteArray(64 * 1024)
-                    val out = ByteArrayOutputStream()
-                    var total = 0L
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read <= 0) break
-                        total += read
-                        // The declared size is a claim, not a guarantee — a
-                        // provider can under-report it or stream forever. This
-                        // is the bound that actually holds.
-                        if (total > MAX_SHARED_FILE_BYTES) {
-                            return@execute invoke.reject(
-                                "shared file is larger than the ${MAX_SHARED_FILE_BYTES} byte limit"
-                            )
-                        }
-                        out.write(buffer, 0, read)
-                    }
-                    out.toByteArray()
+                // The declared size is a claim, not a guarantee — a provider
+                // can under-report it or stream forever. This is the bound that
+                // actually holds.
+                file.bytesRead += filled
+                if (file.bytesRead > MAX_SHARED_FILE_BYTES) {
+                    throw SharedFileTooLargeException()
                 }
 
-                val result = JSObject().apply {
-                    put("name", name)
-                    put("mime", mime)
-                    put("base64", Base64.encodeToString(bytes, Base64.NO_WRAP))
-                }
-                invoke.resolve(result)
+                val done = filled < chunk.size
+                if (done) revokeToken(token)
+
+                invoke.resolve(JSObject().apply {
+                    put("name", file.name)
+                    put("mime", file.mime)
+                    put("base64", Base64.encodeToString(chunk, 0, filled, Base64.NO_WRAP))
+                    put("done", done)
+                })
+            } catch (err: SharedFileTooLargeException) {
+                revokeToken(token)
+                invoke.reject("shared file is larger than the ${MAX_SHARED_FILE_BYTES} byte limit")
             } catch (err: Throwable) {
+                revokeToken(token)
                 Log.w(TAG, "Failed to read shared file", err)
                 invoke.reject("could not read the shared file: ${err.javaClass.simpleName}")
             }
         }
+    }
+
+    private fun openSharedFile(file: SharedFile): InputStream {
+        val resolver = activity.contentResolver
+        val uri = file.uri
+
+        var displayName: String? = null
+        var declaredSize: Long = -1
+        try {
+            resolver.query(uri, null, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
+                        displayName = cursor.getString(nameIdx)
+                    }
+                    val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                        declaredSize = cursor.getLong(sizeIdx)
+                    }
+                }
+            }
+        } catch (err: Throwable) {
+            // A provider that refuses to be queried can still be
+            // readable, so this is not fatal — we just lose the name.
+            Log.w(TAG, "Could not query shared file metadata", err)
+        }
+
+        // Reject on the declared size before reading a byte, when the
+        // provider bothered to declare one.
+        if (declaredSize > MAX_SHARED_FILE_BYTES) throw SharedFileTooLargeException()
+
+        file.mime = resolver.getType(uri) ?: "application/octet-stream"
+        file.name = sanitizeFileName(displayName ?: uri.lastPathSegment)
+
+        val stream = resolver.openInputStream(uri)
+            ?: throw FileNotFoundException("the provider returned no stream")
+        file.stream = stream
+        return stream
     }
 }

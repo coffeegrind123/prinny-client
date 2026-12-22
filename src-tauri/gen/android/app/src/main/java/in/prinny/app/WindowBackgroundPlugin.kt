@@ -8,6 +8,7 @@ import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.Plugin
+import app.tauri.plugin.PluginManager
 
 @InvokeArg
 class WindowBackgroundArgs {
@@ -36,8 +37,11 @@ class WindowBackgroundPlugin(private val activity: Activity) : Plugin(activity) 
             return
         }
 
-        activity.runOnUiThread {
-            activity.window.setBackgroundDrawable(ColorDrawable(color))
+        // Not `activity`: that is the one the plugin was created with, and the
+        // process can outlive it (android_activity_handler in lib.rs).
+        val current = PluginManager.activity ?: activity
+        current.runOnUiThread {
+            current.window.setBackgroundDrawable(ColorDrawable(color))
             invoke.resolve()
         }
     }

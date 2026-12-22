@@ -265,6 +265,27 @@ or sent) and the device's signature by the self-signing key. To watch token refr
 CDP session to each tab with `Network.enable`. The `oauth2/token` request body shows which refresh
 token was spent; a refresh token spent twice is the multi-tab bug. MAS access tokens live 5 min.
 
+## Android share sheet
+
+`android-share.sh` shares into the installed release APK on an emulator. It
+checks that the app stays open and the share arrives, including when Android
+replaces the activity (`CLEAR_TASK`, a share right after a swipe-away), and that
+30, 60 and 95 MB files reach the composer.
+
+```bash
+scripts/live-test/homeserver.sh up && scripts/live-test/homeserver.sh seed
+adb -s emulator-5554 install -r prinny-android-universal.apk   # from the release
+bash scripts/live-test/android-share.sh                        # or: activity | files
+```
+
+- Start the emulator with `-read-only -no-snapshot` so the AVD keeps nothing.
+- On a Play Store image, disable `com.android.vending` first. It updates WebView
+  a few minutes after boot, which kills the app mid-run and looks like the bug.
+- If the adb server is on another machine, set `ADB="adb -H <host>"` and
+  `CDP_HOST=<host>`. The homeserver has to be on that machine's loopback.
+- An app that closes this way leaves no crash log. The record is
+  `adb shell dumpsys activity exit-info in.prinny.app`: `EXIT_SELF`, `status=0`.
+
 ## Recipes that found real bugs
 
 **Emoji picked by keyboard lands at the start** (fixed in `focusEditorDOM`,

@@ -79,6 +79,11 @@ class MessageNotificationPlugin(private val activity: Activity) : Plugin(activit
                 ?.contains(roomId) == true
         }
 
+        /** A new page is coming: stash clicks until it calls jsReady. */
+        fun awaitListener() {
+            listenerReady = false
+        }
+
         fun deliverClick(roomId: String, eventId: String) {
             if (listenerReady) {
                 instance?.emitClick(roomId, eventId)

@@ -187,6 +187,13 @@ class MainActivity : TauriActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The process outlives the activity (android_activity_handler in
+        // lib.rs), so these can still say "listening" for a page that is gone.
+        // Reset here and not in onDestroy: Android may create this activity
+        // before it destroys the previous one.
+        MessageNotificationPlugin.awaitListener()
+        ShareTargetPlugin.awaitListener()
+
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         UpdateChecker(this).check()
@@ -209,6 +216,39 @@ class MainActivity : TauriActivity() {
         // Cold start from the system share sheet. Same stash-and-replay
         // arrangement, in ShareTargetPlugin.
         handleShareIntent(intent)
+    }
+
+    /**
+     * The first activity's WebView exists by the time onCreate returns, but a
+     * later activity in the same process gets one only after the previous
+     * window is gone, which can be past onCreate's retry. Posted because wry
+     * sets its own chrome client after this call, in the same message.
+     */
+    override fun onWebViewCreate(webView: WebView) {
+        super.onWebViewCreate(webView)
+        webView.post { installRtcPermissionHandler() }
+    }
+
+    /**
+     * A call dies with its page, but the process does not, so the microphone
+     * grant and foreground-service type have to be dropped explicitly.
+     */
+    override fun onDestroy() {
+        if (!isChangingConfigurations) {
+            audioCaptureGranted = false
+            ForegroundService.microphoneRequested = false
+            if (ForegroundService.microphoneActive) {
+                try {
+                    ForegroundService.setMicrophoneActive(this, false)
+                } catch (err: IllegalStateException) {
+                    // Android 12+ may refuse a service start from the
+                    // background. The flag is already cleared, so the
+                    // service's next refresh drops the type.
+                    Log.w(TAG, "Could not refresh the foreground service", err)
+                }
+            }
+        }
+        super.onDestroy()
     }
 
     // Hot start: the activity is already running and the system delivers

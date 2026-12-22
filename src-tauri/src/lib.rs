@@ -1452,6 +1452,159 @@ fn port_guard_plugin<R: tauri::Runtime>(port: u16) -> tauri::plugin::TauriPlugin
         .build()
 }
 
+/// Keeps the process alive when Android destroys the activity, and gives the
+/// next activity a window.
+///
+/// Tauri exits the process once its last window is gone. Android can create the
+/// next activity BEFORE it destroys the old one, in the same process, so that
+/// exit killed the activity the user had just opened:
+///
+/// ```text
+/// share with FLAG_ACTIVITY_CLEAR_TASK, or a share right after a swipe-away
+///   new activity onCreate   -> ActivityRequested
+///   old activity onDestroy  -> last window destroyed -> exit(0)
+///                              "Prinny just closes", with nothing in logcat
+/// ```
+///
+/// Both windows are labelled "main", so a new activity that overlaps the old
+/// one waits for the old window to go before it gets its own.
+#[cfg(target_os = "android")]
+fn android_activity_handler(port: u16) -> impl FnMut(&tauri::AppHandle, tauri::RunEvent) {
+    let mut waiting_activity: Option<i32> = None;
+
+    move |app, event| {
+        let activity_id = match event {
+            tauri::RunEvent::ActivityRequested { activity_id, .. } => {
+                if app.get_webview_window("main").is_some() {
+                    waiting_activity = Some(activity_id);
+                    return;
+                }
+                activity_id
+            }
+            // `code: None` is "the last window was destroyed". An explicit
+            // exit carries a code and still goes through.
+            tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } => {
+                api.prevent_exit();
+                match waiting_activity.take() {
+                    Some(activity_id) => activity_id,
+                    None => return,
+                }
+            }
+            _ => return,
+        };
+
+        if let Err(e) = open_main_window(app, port, Some(activity_id)) {
+            eprintln!("[prinny] could not open a window for activity {activity_id}: {e}");
+        }
+    }
+}
+
+/// Opens the one application window.
+///
+/// `activity_id` is Android only: the activity to attach the window to, or
+/// `None` for the one that launched the process.
+fn open_main_window(
+    app: &tauri::AppHandle,
+    port: u16,
+    activity_id: Option<i32>,
+) -> tauri::Result<()> {
+    // Dev: use devUrl from tauri.conf.json (http://localhost:8080) to support HMR
+    #[cfg(debug_assertions)]
+    let window_url = WebviewUrl::App(Default::default());
+
+    // Release: tauri-plugin-localhost serves bundled frontend assets on this port
+    #[cfg(not(debug_assertions))]
+    let window_url = {
+        let url = format!("http://localhost:{}", port).parse().unwrap();
+        WebviewUrl::External(url)
+    };
+
+    let app_handle = app.clone();
+    let mut window_builder = WebviewWindowBuilder::new(app, "main".to_string(), window_url);
+
+    #[cfg(not(mobile))]
+    {
+        window_builder = window_builder.title("Cinny");
+    }
+
+    #[cfg(not(mobile))]
+    {
+        window_builder = window_builder.inner_size(800.0, 800.0);
+    }
+
+    #[cfg(target_os = "android")]
+    if let Some(id) = activity_id {
+        window_builder = window_builder.activity_id(id);
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = activity_id;
+
+    // The autostart registration launches us with `--minimized`, so a
+    // login-triggered start goes straight to the tray instead of
+    // throwing a window in front of whatever the user actually opened
+    // their machine to do. Without honouring the flag here, "start at
+    // login" would mean "start and interrupt", which is not what the
+    // setting says it does.
+    //
+    // The tray icon is what makes this recoverable, and it is created
+    // unconditionally below; a hidden window with no tray icon would be
+    // an app the user cannot get back.
+    #[cfg(not(mobile))]
+    {
+        let start_hidden = std::env::args().any(|arg| arg == "--minimized");
+        if start_hidden {
+            window_builder = window_builder.visible(false);
+        }
+    }
+
+    // Transparent titlebar on macOS — the default is a permanently
+    // white bar that ignores the app theme.
+    #[cfg(target_os = "macos")]
+    {
+        window_builder = window_builder.title_bar_style(TitleBarStyle::Transparent);
+    }
+
+    // Keep Tauri's native drag-drop handler enabled. WebView2 (Windows)
+    // hands JS zero-byte File stubs from dataTransfer.files when the OS
+    // drag-drop path is bypassed, so the frontend listens for Tauri's
+    // own drag-drop event (real OS paths) via useTauriDragDropListener
+    // and reads bytes through read_dropped_file.
+
+    window_builder
+        .on_new_window(move |url, _features| {
+            // Only http(s) is handed to the operating system.
+            //
+            // `OpenerExt::open_url` called from Rust bypasses the
+            // capability system entirely, so the `opener:allow-open-url`
+            // scope in capabilities/migrated.json — which restricts the
+            // IPC command to http/https/mailto — does NOT constrain this call.
+            // Testing only for `blob` meant any other scheme reaching
+            // here was dispatched to whatever local application is
+            // registered for it: `file:` and UNC targets (an outbound
+            // SMB authentication on Windows), and application protocol
+            // handlers. The frontend reaches this with URLs chosen by a
+            // homeserver and by message senders, so the allowlist has to
+            // live here rather than upstream of it.
+            match url.scheme() {
+                "http" | "https" => {
+                    let _ = app_handle.opener().open_url(url.as_str(), None::<&str>);
+                }
+                // blob: URLs are internal to the webview; the frontend
+                // turns those into downloads itself.
+                "blob" => {}
+                other => {
+                    eprintln!("[prinny] refused to open URL with scheme {other:?}");
+                }
+            }
+            NewWindowResponse::Deny
+        })
+        .build()?;
+
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // tauri-plugin-localhost serves the bundled frontend on 127.0.0.1:44548.
@@ -1664,92 +1817,9 @@ pub fn run() {
             ));
     }
 
-    builder
+    let app = builder
         .setup(move |app| {
-            // Dev: use devUrl from tauri.conf.json (http://localhost:8080) to support HMR
-            #[cfg(debug_assertions)]
-            let window_url = WebviewUrl::App(Default::default());
-
-            // Release: tauri-plugin-localhost serves bundled frontend assets on this port
-            #[cfg(not(debug_assertions))]
-            let window_url = {
-                let url = format!("http://localhost:{}", port).parse().unwrap();
-                WebviewUrl::External(url)
-            };
-
-            let app_handle = app.handle().clone();
-            let mut window_builder = WebviewWindowBuilder::new(app, "main".to_string(), window_url);
-
-            #[cfg(not(mobile))]
-            {
-                window_builder = window_builder.title("Cinny");
-            }
-
-            #[cfg(not(mobile))]
-            {
-                window_builder = window_builder.inner_size(800.0, 800.0);
-            }
-
-            // The autostart registration launches us with `--minimized`, so a
-            // login-triggered start goes straight to the tray instead of
-            // throwing a window in front of whatever the user actually opened
-            // their machine to do. Without honouring the flag here, "start at
-            // login" would mean "start and interrupt", which is not what the
-            // setting says it does.
-            //
-            // The tray icon is what makes this recoverable, and it is created
-            // unconditionally below; a hidden window with no tray icon would be
-            // an app the user cannot get back.
-            #[cfg(not(mobile))]
-            {
-                let start_hidden = std::env::args().any(|arg| arg == "--minimized");
-                if start_hidden {
-                    window_builder = window_builder.visible(false);
-                }
-            }
-
-            // Transparent titlebar on macOS — the default is a permanently
-            // white bar that ignores the app theme.
-            #[cfg(target_os = "macos")]
-            {
-                window_builder = window_builder.title_bar_style(TitleBarStyle::Transparent);
-            }
-
-            // Keep Tauri's native drag-drop handler enabled. WebView2 (Windows)
-            // hands JS zero-byte File stubs from dataTransfer.files when the OS
-            // drag-drop path is bypassed, so the frontend listens for Tauri's
-            // own drag-drop event (real OS paths) via useTauriDragDropListener
-            // and reads bytes through read_dropped_file.
-
-            window_builder
-                .on_new_window(move |url, _features| {
-                    // Only http(s) is handed to the operating system.
-                    //
-                    // `OpenerExt::open_url` called from Rust bypasses the
-                    // capability system entirely, so the `opener:allow-open-url`
-                    // scope in capabilities/migrated.json — which restricts the
-                    // IPC command to http/https/mailto — does NOT constrain this call.
-                    // Testing only for `blob` meant any other scheme reaching
-                    // here was dispatched to whatever local application is
-                    // registered for it: `file:` and UNC targets (an outbound
-                    // SMB authentication on Windows), and application protocol
-                    // handlers. The frontend reaches this with URLs chosen by a
-                    // homeserver and by message senders, so the allowlist has to
-                    // live here rather than upstream of it.
-                    match url.scheme() {
-                        "http" | "https" => {
-                            let _ = app_handle.opener().open_url(url.as_str(), None::<&str>);
-                        }
-                        // blob: URLs are internal to the webview; the frontend
-                        // turns those into downloads itself.
-                        "blob" => {}
-                        other => {
-                            eprintln!("[prinny] refused to open URL with scheme {other:?}");
-                        }
-                    }
-                    NewWindowResponse::Deny
-                })
-                .build()?;
+            open_main_window(app.handle(), port, None)?;
 
             // WKWebView denies geolocation unless its UI delegate answers a
             // permission method wry does not implement. See location.rs.
@@ -1895,8 +1965,13 @@ pub fn run() {
 
             Ok(())
         })
-        .run(context)
+        .build(context)
         .expect("error while building tauri application");
+
+    #[cfg(target_os = "android")]
+    app.run(android_activity_handler(port));
+    #[cfg(not(target_os = "android"))]
+    app.run(|_, _| {});
 }
 
 #[cfg(test)]
