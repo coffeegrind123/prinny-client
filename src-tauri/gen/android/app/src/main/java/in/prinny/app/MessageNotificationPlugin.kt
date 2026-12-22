@@ -63,6 +63,11 @@ class MessageNotificationPlugin(private val activity: Activity) : Plugin(activit
         private var pendingClick: Pair<String, String>? = null
         private var listenerReady = false
 
+        // False from a new activity's onCreate until its WebView exists. The
+        // previous page can still call jsReady in between, and would be handed
+        // what was meant for the new one.
+        private var pageCreated = false
+
         private const val PREFS = "prinny_message_notifications"
         private const val KEY_SUPPRESSED_ROOMS = "suppressed_rooms"
 
@@ -79,9 +84,14 @@ class MessageNotificationPlugin(private val activity: Activity) : Plugin(activit
                 ?.contains(roomId) == true
         }
 
-        /** A new page is coming: stash clicks until it calls jsReady. */
-        fun awaitListener() {
+        /** A new activity is starting: stash clicks until its page is ready. */
+        fun onPageGone() {
+            pageCreated = false
             listenerReady = false
+        }
+
+        fun onPageCreated() {
+            pageCreated = true
         }
 
         fun deliverClick(roomId: String, eventId: String) {
@@ -110,6 +120,10 @@ class MessageNotificationPlugin(private val activity: Activity) : Plugin(activit
     // into live-emit mode so subsequent clicks fire trigger() immediately.
     @Command
     fun jsReady(invoke: Invoke) {
+        if (!pageCreated) {
+            invoke.resolve()
+            return
+        }
         listenerReady = true
         pendingClick?.let { (roomId, eventId) ->
             pendingClick = null

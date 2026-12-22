@@ -1466,16 +1466,22 @@ fn port_guard_plugin<R: tauri::Runtime>(port: u16) -> tauri::plugin::TauriPlugin
 ///                              "Prinny just closes", with nothing in logcat
 /// ```
 ///
-/// Both windows are labelled "main", so a new activity that overlaps the old
-/// one waits for the old window to go before it gets its own.
+/// A new activity that overlaps the old one waits for the old window to go, so
+/// that two pages never run the same Matrix session side by side.
+///
+/// Each window gets its own label (`main-1`, `main-2`, ...). wry keys a page's
+/// IPC handlers by label and removes them in a message it handles after the
+/// next window may already exist, so reusing "main" left the new page with no
+/// IPC. `capabilities/` grants `main-*` for this.
 #[cfg(target_os = "android")]
 fn android_activity_handler(port: u16) -> impl FnMut(&tauri::AppHandle, tauri::RunEvent) {
     let mut waiting_activity: Option<i32> = None;
+    let mut windows_reopened = 0u32;
 
     move |app, event| {
         let activity_id = match event {
             tauri::RunEvent::ActivityRequested { activity_id, .. } => {
-                if app.get_webview_window("main").is_some() {
+                if !app.webview_windows().is_empty() {
                     waiting_activity = Some(activity_id);
                     return;
                 }
@@ -1495,7 +1501,9 @@ fn android_activity_handler(port: u16) -> impl FnMut(&tauri::AppHandle, tauri::R
             _ => return,
         };
 
-        if let Err(e) = open_main_window(app, port, Some(activity_id)) {
+        windows_reopened += 1;
+        let label = format!("main-{windows_reopened}");
+        if let Err(e) = open_main_window(app, port, &label, Some(activity_id)) {
             eprintln!("[prinny] could not open a window for activity {activity_id}: {e}");
         }
     }
@@ -1508,6 +1516,7 @@ fn android_activity_handler(port: u16) -> impl FnMut(&tauri::AppHandle, tauri::R
 fn open_main_window(
     app: &tauri::AppHandle,
     port: u16,
+    label: &str,
     activity_id: Option<i32>,
 ) -> tauri::Result<()> {
     // Dev: use devUrl from tauri.conf.json (http://localhost:8080) to support HMR
@@ -1522,7 +1531,7 @@ fn open_main_window(
     };
 
     let app_handle = app.clone();
-    let mut window_builder = WebviewWindowBuilder::new(app, "main".to_string(), window_url);
+    let mut window_builder = WebviewWindowBuilder::new(app, label, window_url);
 
     #[cfg(not(mobile))]
     {
@@ -1819,7 +1828,7 @@ pub fn run() {
 
     let app = builder
         .setup(move |app| {
-            open_main_window(app.handle(), port, None)?;
+            open_main_window(app.handle(), port, "main", None)?;
 
             // WKWebView denies geolocation unless its UI delegate answers a
             // permission method wry does not implement. See location.rs.

@@ -63,6 +63,11 @@ wait_for() {
   return 1
 }
 
+# More than one means a replaced activity left its page running.
+page_count() {
+  curl -s --max-time 5 "http://127.0.0.1:$RELAY_PORT/json" | jq '[.[] | select(.type == "page")] | length'
+}
+
 in_front() { sh_ dumpsys activity activities | grep topResumedActivity | grep -q "$PKG/"; }
 
 task_id() {
@@ -99,11 +104,25 @@ expect_picker() { # NAME
     if in_front; then fail "$1" "open, but the share never arrived"; else fail "$1" "the app closed"; fi
     return
   fi
-  if in_front; then pass "$1"; else fail "$1" "not in front"; fi
+  if ! in_front; then fail "$1" "not in front"; return; fi
+  local pages
+  pages=$(page_count)
+  if [ "$pages" = 1 ]; then pass "$1"; else fail "$1" "$pages pages running"; fi
 }
 
 expect_open() { # NAME
   if wait_for 40 '"Message Search"' && in_front; then pass "$1"; else fail "$1" "the app closed"; fi
+}
+
+close_picker() {
+  cdp eval "(() => {
+    let el = [...document.querySelectorAll('*')]
+      .find((e) => e.children.length === 0 && e.textContent === 'Share to');
+    while (el && !el.querySelector('button')) el = el.parentElement;
+    el?.querySelector('button').click();
+    return true;
+  })()" >/dev/null || true
+  sleep 1
 }
 
 activity_cases() {
@@ -114,6 +133,19 @@ activity_cases() {
   open_app
   sh_ "$(share_text cleared $CLEAR_TASK)" >/dev/null 2>&1
   expect_picker 'share with CLEAR_TASK, app in front'
+  # Live delivery, which needs the replacement page's IPC to work.
+  close_picker
+  if page_has '"Share to"'; then
+    fail 'another share into the replaced activity' 'could not close the first picker'
+  else
+    sh_ "$(share_text again $NEW_TASK)" >/dev/null 2>&1
+    expect_picker 'another share into the replaced activity'
+  fi
+
+  open_app
+  sleep 15
+  sh_ "$(share_text settled $CLEAR_TASK)" >/dev/null 2>&1
+  expect_picker 'share with CLEAR_TASK, app open for a while'
 
   open_app
   sh_ input keyevent HOME

@@ -13,7 +13,8 @@
     ]
   },
   "windows": [
-    "main"
+    "main",
+    "main-*"
   ],
   "permissions": [
     "core:default",

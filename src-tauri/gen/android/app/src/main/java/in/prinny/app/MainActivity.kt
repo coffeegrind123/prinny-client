@@ -191,8 +191,8 @@ class MainActivity : TauriActivity() {
         // lib.rs), so these can still say "listening" for a page that is gone.
         // Reset here and not in onDestroy: Android may create this activity
         // before it destroys the previous one.
-        MessageNotificationPlugin.awaitListener()
-        ShareTargetPlugin.awaitListener()
+        MessageNotificationPlugin.onPageGone()
+        ShareTargetPlugin.onPageGone()
 
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -226,12 +226,16 @@ class MainActivity : TauriActivity() {
      */
     override fun onWebViewCreate(webView: WebView) {
         super.onWebViewCreate(webView)
+        MessageNotificationPlugin.onPageCreated()
+        ShareTargetPlugin.onPageCreated()
         webView.post { installRtcPermissionHandler() }
     }
 
     /**
-     * A call dies with its page, but the process does not, so the microphone
-     * grant and foreground-service type have to be dropped explicitly.
+     * The process outlives the activity, so what used to end with it has to
+     * be ended here: the page, which would otherwise keep running detached and
+     * sync the same Matrix session as its successor, and the microphone grant
+     * and foreground-service type of any call it was in.
      */
     override fun onDestroy() {
         if (!isChangingConfigurations) {
@@ -248,7 +252,12 @@ class MainActivity : TauriActivity() {
                 }
             }
         }
+        val webView = findWebView(window.decorView as? ViewGroup)
         super.onDestroy()
+        webView?.let {
+            (it.parent as? ViewGroup)?.removeView(it)
+            it.destroy()
+        }
     }
 
     // Hot start: the activity is already running and the system delivers

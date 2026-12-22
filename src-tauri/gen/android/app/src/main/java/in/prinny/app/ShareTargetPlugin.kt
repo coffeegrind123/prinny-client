@@ -100,6 +100,11 @@ class ShareTargetPlugin(private val activity: Activity) : Plugin(activity) {
         private var pendingShare: JSObject? = null
         private var listenerReady = false
 
+        // False from a new activity's onCreate until its WebView exists. The
+        // previous page can still call jsReady in between, and would be handed
+        // what was meant for the new one.
+        private var pageCreated = false
+
         /**
          * Token -> file, for the files of the CURRENT share only.
          *
@@ -146,9 +151,14 @@ class ShareTargetPlugin(private val activity: Activity) : Plugin(activity) {
             dropped.forEach { closeQuietly(it) }
         }
 
-        /** A new page is coming: stash shares until it calls jsReady. */
-        fun awaitListener() {
+        /** A new activity is starting: stash shares until its page is ready. */
+        fun onPageGone() {
+            pageCreated = false
             listenerReady = false
+        }
+
+        fun onPageCreated() {
+            pageCreated = true
         }
 
         /**
@@ -260,6 +270,10 @@ class ShareTargetPlugin(private val activity: Activity) : Plugin(activity) {
      */
     @Command
     fun jsReady(invoke: Invoke) {
+        if (!pageCreated) {
+            invoke.resolve()
+            return
+        }
         listenerReady = true
         pendingShare?.let { payload ->
             pendingShare = null
