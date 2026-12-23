@@ -2,11 +2,13 @@
 
 The default design. Settings → Appearance → **Design**: `Prinny` or `Prinny
 Classic`. The approved draft, its rules and its decisions are in
-`prinny-mono/design/` (`DESIGN.md`, `Prinny Next v2.html`); this file is how the
+`prinny-mono/design/` (`DESIGN.md`; `Prinny Next v2.html` predates the frame,
+edges and corners of 24.12.2026); this file is how the
 app implements it. Classic is in `context/classic-design.md`.
 
-One canvas, one raised sheet. The rail, the room list and the side panel lie
-flat on the canvas and only the current page is raised. Selected is always the
+The columns fill the window and meet at a 1px line; the page is told from the
+rail, the room list and the side panel by its colour. An edge
+(`design.Shade.Edge`) means a control can be pressed. Selected is always the
 raised fill. Every column, button and menu entry is where Classic has it.
 
 ## Who gets it
@@ -35,7 +37,7 @@ theme id ─────────────────┴► ThemeManager 
 | `prinny/themes.ts` | The palette per theme id |
 | `prinny/PrinnyTokens.css.ts` | The `design` contract, type scale, radii, and one block of colours per theme |
 | `prinny/PrinnyComponents.css.ts` | folds components |
-| `prinny/PrinnyShell.css.ts` | Rail, columns, sheet, lists, messages, composer, sign-in |
+| `prinny/PrinnyShell.css.ts` | Rail, columns, page, lists, messages, composer, sign-in |
 | `prinny/PrinnySurfaces.css.ts` | Page frame, cards, code, emoji board, menus, the settings dialog, phone sheets |
 | `prinny/PrinnyMessages.css.ts` | Inside a conversation: initials, replies, dividers, bubble and compact layouts, polls, composer |
 | `prinny/PrinnyPages.css.ts` | Lobby, search, explore, inbox, create forms, gallery, quick switcher, call lobby, sign-in |
