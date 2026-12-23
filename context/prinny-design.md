@@ -36,7 +36,10 @@ theme id ─────────────────┴► ThemeManager 
 | `prinny/PrinnyTokens.css.ts` | The `design` contract, type scale, radii, and one block of colours per theme |
 | `prinny/PrinnyComponents.css.ts` | folds components |
 | `prinny/PrinnyShell.css.ts` | Rail, columns, sheet, lists, messages, composer, sign-in |
-| `prinny/PrinnySurfaces.css.ts` | Pages, lobby, cards, code, polls, emoji board, menus, settings, phone sheets |
+| `prinny/PrinnySurfaces.css.ts` | Page frame, cards, code, emoji board, menus, the settings dialog, phone sheets |
+| `prinny/PrinnyMessages.css.ts` | Inside a conversation: initials, replies, dividers, bubble and compact layouts, polls, composer |
+| `prinny/PrinnyPages.css.ts` | Lobby, search, explore, inbox, create forms, gallery, quick switcher, call lobby, sign-in |
+| `prinny/PrinnySettings.css.ts` | What is in the settings pages, a room's and a space's too |
 
 Every selector starts with `body.prinny-next`, which outranks a folds base plus
 variant whatever order the stylesheets load in. A vanilla-extract class can be a
@@ -63,6 +66,30 @@ Only where CSS cannot do it:
   the room name about 30px.
 - **Composer +:** a menu (`AttachMenu`): Upload Files, Create Poll, Share
   Location. On phones also Formatting, which keeps the composer on one line.
+
+- **Dialogs** end in Cancel and the action (`DialogActions`). Classic keeps the
+  action alone. A menu that opened a dialog closes with it (`FocusTrap`), and is
+  hidden until then by opacity: with `visibility: hidden` its focus trap has
+  nothing to focus when it resumes, throws, and the dialog cannot be closed.
+- **Initials** instead of a person icon (`UserAvatar`), two letters for a space.
+- **Settings:** Profile without its preview, email and password forms behind a
+  button, the devices first on Devices, a room's name and topic always editable.
+- **Emoji board** cells are 2.5rem, not 3 (`EMOJI_ITEM_REM`), since the board
+  counts its columns in script.
+
+CSS finds these by `data-*` attributes (`data-room-intro`, `data-divider`,
+`data-result-group`, `data-create-form` and so on). They do nothing in Classic.
+
+`roleNameColors` and `ownBubblesRight` replace `legacyUsernameColor` and
+`bubbleOwnRight`. The old ones were stored as false for everyone who changed any
+setting, so they could not be given a new default; `migrateSettings` keeps
+Classic as it was.
+
+## Pictures
+
+One viewer. In a room a photo opens the media feed (`features/room/gallery`);
+anything with no feed around it opens `components/photo-viewer`, the same stage
+for a single picture. They share `useStageZoom` and `viewer.css.ts`.
 
 Menus and the emoji board become bottom sheets on phones in CSS alone, by
 overriding the position `PopOut` writes inline.
