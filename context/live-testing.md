@@ -361,6 +361,14 @@ blur, which happens at mousedown, and pushed the button 36 px down before
 mouseup: no `POST /register` in Synapse's log. The control is a second click,
 which submits because nothing moves. Measure the button's `y` before and after.
 
+## Scripts that check the app by themselves
+
+`prinny-mono/design/checks/live/` runs a build in its own headless Chrome against
+this homeserver, encrypted rooms included. Run `seed.mjs` once, then `accounts`,
+`presence`, `card`, `keys`, `axe`, `reach` or `themes`; each says how on its first
+line. `app.mjs` is what they share. Run at most four at once, and rerun a failure
+alone before believing it: under load the app can miss a test's timeout.
+
 ## Gotchas
 
 | symptom | cause | do this |
@@ -395,5 +403,4 @@ which submits because nothing moves. Measure the button's `y` before and after.
   `claude-host-bridge` on Windows.
 - **Android WebView and IMEs.** Chrome desktop's input pipeline is not the
   Android input manager that slate special-cases.
-- **Federation.** It is off; there is one server. E2EE has not been exercised
-  with this setup yet.
+- **Federation.** It is off; there is one server.

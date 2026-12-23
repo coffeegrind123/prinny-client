@@ -67,6 +67,14 @@ Only where CSS cannot do it:
 Menus and the emoji board become bottom sheets on phones in CSS alone, by
 overriding the position `PopOut` writes inline.
 
+## Your profile card (both designs)
+
+`features/own-profile/`. Your avatar opens it, in the rail (`ProfileTab`) or in
+the top bar (`TopBarProfile`). It holds your presence, the ways into Settings
+and Switch Account (`context/accounts.md`). A presence picked there is kept in
+account data; `ChosenPresenceRestore` applies it on start and follows a choice
+made on another device.
+
 ## Settings (both designs)
 
 `features/settings/menu/catalog.ts` lists every setting once: page, section,
