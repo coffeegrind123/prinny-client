@@ -103,9 +103,12 @@ jobs:
   # so a macOS-only compile error fails in minutes instead of surfacing halfway
   # through six platform builds.
   macos-check:
-    runs-on: macos-latest
-    # Ceiling, not an estimate: measured <1m, cold rust-cache is the slow case. See the note on `timeout-minutes` above.
-    timeout-minutes: 30
+    # Intel, not macos-latest: that is arm64, and since 21.12.2026 GitHub has
+    # rarely had one free, so builds failed for hours before compiling anything.
+    # Same macOS version, and both jobs build for both architectures anyway.
+    runs-on: macos-26-intel
+    # Ceiling, not an estimate: Intel runners are slower and the first run has a cold rust-cache. See the note on `timeout-minutes` above.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -782,9 +785,10 @@ jobs:
   macos-universal:
     needs: [create-release]
     if: needs.create-release.outputs.created == 'true'
-    runs-on: macos-latest
-    # Ceiling, not an estimate: measured 12m. See the note on `timeout-minutes` above.
-    timeout-minutes: 30
+    # Intel for the same reason as macos-check.
+    runs-on: macos-26-intel
+    # Ceiling, not an estimate: measured 12m on arm64, and Intel is slower. See the note on `timeout-minutes` above.
+    timeout-minutes: 60
     permissions:
       contents: write
     env:
