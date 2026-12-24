@@ -109,6 +109,11 @@ After the release CI completes, the `release.json` on the `tauri` tag will inclu
 
 **If the release CI fails**, fix the issue, commit, and push to main again — it'll auto-bump to the next version.
 
+**If a macOS job says "The job was not acquired by Runner"**, nothing is broken:
+GitHub had no free runner. `rerun-unacquired.yml` re-runs the failed jobs into
+the same draft, up to 40 attempts, until a newer build exists. Don't re-run by
+hand or push again for it.
+
 ## Webapp distribution (self-hosters)
 
 The cinny submodule auto-publishes a built copy of itself to the `webapp-release` orphan branch in `coffeegrind123/prinny` on every push to `main`. Self-hosters install with one clone and update with `git pull` — no `npm` needed at deploy time.
