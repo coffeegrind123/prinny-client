@@ -1,0 +1,75 @@
+name: Re-run jobs that got no runner
+
+# GitHub gives up on a job after 15 minutes when it has no free runner, which
+# has been routine for macOS ("The job was not acquired by Runner of type
+# hosted even after multiple attempts"). One such job fails the whole Build:
+# macos-check stops every platform, macos-universal leaves the release a draft.
+#
+# Re-runs only the failed jobs, into the same draft release, and only when EVERY
+# unfinished job has that annotation. A build that really failed stays red.
+
+on:
+  workflow_run:
+    workflows: [Build]
+    types: [completed]
+
+permissions: {}
+
+env:
+  # Each attempt already waits 15 minutes for a runner, so this is about ten
+  # hours. In December 2026 builds needed 8 and 16 attempts, and one failed 18.
+  # GitHub's own limit is 50.
+  MAX_ATTEMPTS: 40
+
+jobs:
+  rerun:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      checks: read
+    steps:
+      - name: Re-run if the only failure was a missing runner
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          # A newer build ships this commit too, and builds queue one at a time.
+          newest=$(gh api "repos/$REPO/actions/workflows/build.yml/runs?branch=main&per_page=1" \
+            --jq '.workflow_runs[0].id')
+          if [ "$newest" != "$RUN_ID" ]; then
+            echo "build $newest replaces $RUN_ID; not re-running"
+            exit 0
+          fi
+
+          # A job that never got a runner is "cancelled"; the run is "failure".
+          jobs=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.id) \(.name)"')
+          if [ -z "$jobs" ]; then
+            echo "::error::run $RUN_ID failed but lists no failed job"
+            exit 1
+          fi
+
+          # A job's id is also the id of its check run, which has the annotation.
+          while read -r id name; do
+            unacquired=$(gh api "repos/$REPO/check-runs/$id/annotations" \
+              --jq '[.[] | select(.message | startswith("The job was not acquired by Runner"))] | length')
+            if [ "$unacquired" -eq 0 ]; then
+              echo "$name failed on its own; leaving run $RUN_ID red"
+              exit 0
+            fi
+            echo "$name got no runner"
+          done <<< "$jobs"
+
+          if [ "$ATTEMPT" -ge "$MAX_ATTEMPTS" ]; then
+            echo "::error::still no runner after $ATTEMPT attempts; re-run $RUN_ID by hand"
+            exit 1
+          fi
+          gh run rerun "$RUN_ID" --repo "$REPO" --failed
+          echo "re-running the failed jobs of $RUN_ID (attempt $((ATTEMPT + 1)))"
