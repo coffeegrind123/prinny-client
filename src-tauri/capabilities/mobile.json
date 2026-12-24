@@ -29,6 +29,7 @@
     "message-notification:default",
     "share-target:default",
     "custom-css-editor:default",
-    "window-background:default"
+    "window-background:default",
+    "system-permissions:default"
   ]
 }

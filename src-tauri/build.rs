@@ -129,6 +129,10 @@ const ANDROID_PLUGINS: &[AndroidPlugin] = &[
         name: "window-background",
         commands: &["set_color"],
     },
+    AndroidPlugin {
+        name: "system-permissions",
+        commands: &["get_status", "open_settings"],
+    },
 ];
 
 fn main() {
