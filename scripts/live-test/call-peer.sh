@@ -4,6 +4,9 @@
 # context/live-testing.md.
 #
 #   call-peer.sh join [USER]       sign in (default bob) and join the call in "Call Test"
+#   call-peer.sh ring [USER]       call the other one of a direct chat; PEER_ROOM=call-dm-encrypted for that one
+#   call-peer.sh hangup [USER]     leave the call, and stay signed in
+#   call-peer.sh screen [USER]     the text on the call's screen
 #   call-peer.sh levels [USER]     how loud each of the others is right now, and the size of their video
 #   call-peer.sh leave             close every peer
 #
@@ -55,9 +58,8 @@ wait_has() {
   exit 1
 }
 
-join() {
-  local room
-  room=$(cat "$DIR/call-room.txt")
+browser() {
+  if cdp eval 'document.readyState' >/dev/null 2>&1; then return; fi
   relay
   setsid google-chrome-stable --headless=new --no-sandbox --remote-debugging-port="$PORT" \
     --user-data-dir="$DIR/peer-$WHO" --use-fake-device-for-media-stream --use-fake-ui-for-media-stream \
@@ -70,6 +72,29 @@ join() {
   done
   cdp login "$DIR/call-$WHO.json"
   sleep 3
+}
+
+ring() {
+  browser
+  cdp eval "location.hash = '#/direct/' + encodeURIComponent('$(cat "$DIR/${PEER_ROOM:-call-dm}.txt")'), 0" >/dev/null
+  wait_has 'Start voice call'
+  cdp eval "document.querySelector('[aria-label=\"Start voice call\"]').click(), 0" >/dev/null
+  wait_has 'Turn off microphone'
+  echo "$WHO is calling"
+}
+
+hangup() {
+  cdp eval "[...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'End').click(), 0" >/dev/null
+}
+
+screen() {
+  cdp eval "[...document.querySelectorAll('iframe')].map((f) => f.contentDocument?.body.innerText ?? '').join(' ')"
+}
+
+join() {
+  local room
+  room=$(cat "$DIR/call-room.txt")
+  browser
   cdp eval "location.hash = '#/home/' + encodeURIComponent('$room'), 0" >/dev/null
   wait_has 'Start voice call'
   cdp eval "document.querySelector('[aria-label=\"Start voice call\"]').click(), 0" >/dev/null
@@ -122,6 +147,6 @@ leave() {
 }
 
 case $CMD in
-  join | levels | leave) $CMD ;;
-  *) sed -n '2,12p' "$0"; exit 2 ;;
+  join | ring | hangup | screen | levels | leave) $CMD ;;
+  *) sed -n '2,15p' "$0"; exit 2 ;;
 esac

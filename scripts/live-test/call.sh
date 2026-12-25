@@ -242,6 +242,9 @@ seed() {
   for u in alice bob carol dave; do
     [ -s "$DIR/call-$u.json" ] || login "$u" >"$DIR/call-$u.json"
   done
+  [ -s "$DIR/call-dm.txt" ] || seed_dm call-dm.txt '[]'
+  [ -s "$DIR/call-dm-encrypted.txt" ] || seed_dm call-dm-encrypted.txt \
+    '[{"type":"m.room.encryption","state_key":"","content":{"algorithm":"m.megolm.v1.aes-sha2"}}]'
   [ -s "$DIR/call-room.txt" ] && return 0
 
   local a room
@@ -262,6 +265,30 @@ seed() {
   echo "room $room; sessions $DIR/call-{alice,bob,carol,dave}.json"
 }
 
+# seed_dm FILE INITIAL_STATE : a direct chat of alice and bob. Only those ring.
+seed_dm() {
+  local a room u other content
+  a=$(jq -r .access_token "$DIR/call-alice.json")
+  room=$(curl -sk -X POST "$HS/_matrix/client/v3/createRoom" -H "Authorization: Bearer $a" \
+    -H 'Content-Type: application/json' \
+    -d '{"preset":"trusted_private_chat","is_direct":true,"invite":["@bob:localhost"],"initial_state":'"$2"',
+      "power_level_content_override":{"events":{"org.matrix.msc3401.call.member":0,"m.rtc.member":0}}}' |
+    jq -r .room_id)
+  curl -sk -X POST "$HS/_matrix/client/v3/join/$room" \
+    -H "Authorization: Bearer $(jq -r .access_token "$DIR/call-bob.json")" \
+    -H 'Content-Type: application/json' -d '{}' >/dev/null
+  for u in alice bob; do
+    if [ "$u" = alice ]; then other=bob; else other=alice; fi
+    content=$(curl -sk "$HS/_matrix/client/v3/user/@$u:localhost/account_data/m.direct" \
+      -H "Authorization: Bearer $(jq -r .access_token "$DIR/call-$u.json")" |
+      jq -c --arg o "@$other:localhost" --arg r "$room" 'if .errcode then {} else . end | .[$o] += [$r]')
+    curl -sk -X PUT "$HS/_matrix/client/v3/user/@$u:localhost/account_data/m.direct" \
+      -H "Authorization: Bearer $(jq -r .access_token "$DIR/call-$u.json")" \
+      -H 'Content-Type: application/json' -d "$content" >/dev/null
+  done
+  echo "$room" >"$DIR/$1"
+}
+
 cmd_status() {
   local a room
   a=$(jq -r .access_token "$DIR/call-alice.json")
@@ -280,7 +307,7 @@ cmd_down() {
     docker network disconnect "$NET" "$SELF" >/dev/null 2>&1 || true
   fi
   docker network rm "$NET" >/dev/null 2>&1 || true
-  rm -f "$DIR"/call-{alice,bob,carol,dave}.json "$DIR/call-room.txt"
+  rm -f "$DIR"/call-{alice,bob,carol,dave}.json "$DIR"/call-{room,dm,dm-encrypted}.txt
   echo "removed the call stack"
 }
 

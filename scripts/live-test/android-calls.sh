@@ -8,6 +8,7 @@
 #   android-calls.sh buttons      the call can be seen, and no button that cannot work here
 #   android-calls.sh device       with a microphone chosen in Settings, one refusal is one dialog
 #   android-calls.sh keyboard     the page shrinks above the keyboard
+#   android-calls.sh ring         a call rings behind another app, and stops when it should
 #   android-calls.sh reload       the page keeps clear of the status bar after a reload
 #   android-calls.sh service      the background service has no time limit, and its watchdog is set
 #
@@ -19,8 +20,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/android-lib.sh"
 
 case ${1:-all} in
-  all | back | background | buttons | device | keyboard | reload | service) ;;
-  *) echo "usage: $0 [back|background|buttons|device|keyboard|reload|service]" >&2; exit 2 ;;
+  all | back | background | buttons | device | keyboard | reload | ring | service) ;;
+  *) echo "usage: $0 [back|background|buttons|device|keyboard|reload|ring|service]" >&2; exit 2 ;;
 esac
 
 # ServiceInfo.FOREGROUND_SERVICE_TYPE_*
@@ -148,6 +149,70 @@ buttons_case() {
   check 'no screen share button' no "$(until_ 5 enabled 'Start screenshare')"
 }
 
+# The record of the posted notification, or nothing. The channel's own
+# description is elsewhere in the dump.
+ringing() { adb_ shell dumpsys notification --noredact | grep -E "NotificationRecord\(.*pkg=$PKG .*id=2 " >/dev/null; }
+quiet() { ! ringing; }
+peer() { bash "$HERE/call-peer.sh" "$@" >/dev/null; }
+# Element Call ends an unanswered call by itself once it is declined.
+calling() { bash "$HERE/call-peer.sh" screen "$1" | grep -F 'Calling' >/dev/null; }
+not_calling() { ! calling "$1"; }
+
+# press TEXT : a button of the notification, in the opened shade.
+press() {
+  local bounds
+  adb_ shell cmd statusbar expand-notifications >/dev/null
+  sleep 2
+  bounds=$(adb_ shell 'uiautomator dump /sdcard/ui.xml >/dev/null; cat /sdcard/ui.xml' |
+    grep -oiE "text=.$1.[^>]*bounds=.\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+" |
+    grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+$' | tr -c '0-9\n' ' ' | head -1)
+  if [ -z "$bounds" ]; then
+    echo "no \"$1\" in the notification" >&2
+    return
+  fi
+  # shellcheck disable=SC2086 # four numbers
+  set -- $bounds
+  adb_ shell "input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))" >/dev/null
+}
+
+# Bob calls; the app is alice, or the other way round with PRINNY_ACCOUNT=bob.
+ring_case() {
+  local caller=bob
+  if [ "$ACCOUNT" = bob ]; then caller=alice; fi
+  adb_ shell "pm grant $PKG $MIC; pm grant $PKG android.permission.POST_NOTIFICATIONS" >/dev/null
+  open_call_room
+  adb_ shell input keyevent HOME >/dev/null
+  sleep 3
+
+  peer ring $caller
+  check 'behind another app: it rings' yes "$(until_ 15 ringing)"
+  peer hangup $caller
+  check 'the caller gives up: it stops' yes "$(until_ 15 quiet)"
+
+  sleep 3
+  peer ring $caller
+  check 'it rings again' yes "$(until_ 15 ringing)"
+  check 'the caller is waiting' yes "$(until_ 5 calling $caller)"
+  press Decline
+  check 'declined: it stops' yes "$(until_ 5 quiet)"
+  check 'and the app stays in the background' no "$(until_ 2 in_front)"
+  check 'and the caller hears of it' yes "$(until_ 10 not_calling $caller)"
+
+  sleep 3
+  peer ring $caller
+  check 'it rings a third time' yes "$(until_ 15 ringing)"
+  press Answer
+  check 'answered: the app comes to the front' yes "$(until_ 10 in_front)"
+  check 'the notification is gone' yes "$(until_ 5 quiet)"
+  check 'and the call is joined with the microphone on' yes "$(until_ 60 enabled 'Turn off microphone')"
+  check 'and Android lets it hear' yes "$(until_ 15 hears)"
+  adb_ shell input keyevent HOME >/dev/null
+  sleep 15
+  check 'also behind another app' yes "$(until_ 5 hears)"
+  click_text 'End'
+  peer hangup $caller || true
+}
+
 # With a device chosen, LiveKit asks a second time as soon as the first request
 # fails, and a second refusal is Android's last.
 device_case() {
@@ -172,6 +237,7 @@ case ${1:-all} in all | buttons) buttons_case ;; esac
 case ${1:-all} in all | device) device_case ;; esac
 case ${1:-all} in all | keyboard) keyboard_case ;; esac
 case ${1:-all} in all | reload) reload_case ;; esac
+case ${1:-all} in all | ring) ring_case ;; esac
 case ${1:-all} in all | service) service_case ;; esac
 
 exit $failed
