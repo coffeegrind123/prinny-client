@@ -25,6 +25,7 @@ import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
@@ -269,6 +270,37 @@ class MainActivity : TauriActivity() {
         MessageNotificationPlugin.onPageCreated()
         ShareTargetPlugin.onPageCreated()
         webView.post { installRtcPermissionHandler() }
+        makeRoomForKeyboard()
+    }
+
+    /**
+     * Shrinks the WebView by the height of the keyboard, and does not tell it
+     * about the keyboard.
+     *
+     * Drawn edge to edge, the window no longer shrinks by itself. A current
+     * WebView then keeps the page at full height and pans it, which pushed the
+     * room's header off the screen; an older one has the window panned. The
+     * page is laid out to follow its own height (`100dvh`).
+     */
+    private fun makeRoomForKeyboard() {
+        val content = findViewById<View>(android.R.id.content) ?: return
+        ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+            val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            view.setPadding(0, 0, 0, keyboard)
+            if (keyboard == 0) {
+                insets
+            } else {
+                // The gesture bar is under the keyboard now.
+                val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+                WindowInsetsCompat.Builder(insets)
+                    .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
+                    .setInsets(
+                        WindowInsetsCompat.Type.systemBars(),
+                        Insets.of(bars.left, bars.top, bars.right, 0),
+                    )
+                    .build()
+            }
+        }
     }
 
     /**
