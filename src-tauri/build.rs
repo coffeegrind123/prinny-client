@@ -108,6 +108,8 @@ const ANDROID_PLUGINS: &[AndroidPlugin] = &[
             "show",
             "js_ready",
             "set_suppressed_rooms",
+            "show_call",
+            "dismiss_call",
             "registerListener",
             "removeListener",
         ],

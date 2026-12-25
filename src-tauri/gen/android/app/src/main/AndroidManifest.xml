@@ -9,6 +9,9 @@
          backgrounding mid-call. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Incoming calls: Android 12+ requires a full-screen intent on a call
+         notification that belongs to no foreground service. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- WebRTC capture for Element Call. Declared so the WebView's
          PermissionRequest for RESOURCE_AUDIO_CAPTURE / VIDEO_CAPTURE can
@@ -162,6 +165,11 @@
                 <action android:name="org.unifiedpush.android.connector.REGISTRATION_FAILED" />
             </intent-filter>
         </receiver>
+
+        <!-- The Decline button of an incoming call. -->
+        <receiver
+            android:name=".CallDeclineReceiver"
+            android:exported="false" />
 
         <!-- Foreground service: keeps Matrix WebSocket alive on GrapheneOS (no FCM)
              AND covers microphone capture for Element Call when the app is

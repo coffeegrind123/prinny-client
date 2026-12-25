@@ -38,6 +38,17 @@ class ShowMessageNotificationArgs {
 }
 
 @InvokeArg
+class ShowCallArgs {
+    lateinit var eventId: String
+    lateinit var roomId: String
+    lateinit var name: String
+    var video: Boolean = false
+    var silent: Boolean = false
+    var timeoutMs: Long = 0
+    var iconPath: String? = null
+}
+
+@InvokeArg
 class SetSuppressedRoomsArgs {
     var roomIds: Array<String> = arrayOf()
 }
@@ -48,6 +59,12 @@ class MessageNotificationPlugin(private val activity: Activity) : Plugin(activit
         private const val TAG = "MessageNotification"
         const val CHANNEL_ID = "prinny_messages"
         private var nextId = 1000
+
+        const val CALL_ANSWER = "answer"
+        const val CALL_DECLINE = "decline"
+
+        /** On a posted notification: the Matrix event it is about. */
+        const val EXTRA_EVENT_ID = "in.prinny.app.eventId"
 
         // Singleton handle so MainActivity.onNewIntent / onCreate can hand
         // back the roomId/eventId extras when the user taps a notification.
@@ -139,6 +156,14 @@ class MessageNotificationPlugin(private val activity: Activity) : Plugin(activit
         trigger("message-notification-clicked", data)
     }
 
+    /** The user pressed a button of the ringing notification (CallNotification). */
+    fun emitCallAction(eventId: String, action: String) {
+        val data = JSObject()
+        data.put("eventId", eventId)
+        data.put("action", action)
+        trigger("call-action", data)
+    }
+
     // JS calls this once after onNotificationAction's listener is wired up.
     // Replays the stashed cold-start click (if any) and flips the plugin
     // into live-emit mode so subsequent clicks fire trigger() immediately.
@@ -202,6 +227,36 @@ class MessageNotificationPlugin(private val activity: Activity) : Plugin(activit
             .putStringSet(KEY_SUPPRESSED_ROOMS, args.roomIds.toSet())
             .apply()
         invoke.resolve()
+    }
+
+    @Command
+    fun showCall(invoke: Invoke) {
+        val args = invoke.parseArgs(ShowCallArgs::class.java)
+        // A push for the same event says "New message" where it cannot say more.
+        if (!claimEvent(args.eventId)) dismissMessage(args.roomId, args.eventId)
+        val avatar = args.iconPath?.let { resolveCachedIcon(it) }
+            ?.let { BitmapFactory.decodeFile(it.absolutePath) }
+        CallNotification.post(
+            activity,
+            CallNotification.Call(
+                args.eventId, args.name, args.video, args.silent, args.timeoutMs, avatar,
+            ),
+        )
+        invoke.resolve()
+    }
+
+    @Command
+    fun dismissCall(invoke: Invoke) {
+        CallNotification.cancel(activity)
+        invoke.resolve()
+    }
+
+    /** Clears the room's notification if it is about this event. */
+    private fun dismissMessage(roomId: String, eventId: String) {
+        val nm = activity.getSystemService(NotificationManager::class.java) ?: return
+        val id = roomNotificationId(roomId)
+        val posted = nm.activeNotifications.firstOrNull { it.id == id } ?: return
+        if (posted.notification.extras.getString(EXTRA_EVENT_ID) == eventId) nm.cancel(id)
     }
 
     @Command

@@ -234,6 +234,7 @@ class MainActivity : TauriActivity() {
         // before it destroys the previous one.
         MessageNotificationPlugin.onPageGone()
         ShareTargetPlugin.onPageGone()
+        CallNotification.cancel(this)
 
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -311,6 +312,8 @@ class MainActivity : TauriActivity() {
      */
     override fun onDestroy() {
         if (!isChangingConfigurations) {
+            // Without its page nothing would answer it, or stop it.
+            CallNotification.cancel(this)
             audioCaptureGranted = false
             ForegroundService.microphoneRequested = false
             if (ForegroundService.microphoneActive) {
@@ -349,6 +352,9 @@ class MainActivity : TauriActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        CallNotification.takeAnswer(this, intent)?.let {
+            MessageNotificationPlugin.instance?.emitCallAction(it, MessageNotificationPlugin.CALL_ANSWER)
+        }
         handleNotificationIntent(intent)
         handleShareIntent(intent)
     }

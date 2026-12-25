@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.os.Build
+import android.os.Bundle
 import android.util.Log
 import java.io.File
 import java.security.MessageDigest
@@ -305,6 +306,9 @@ class UnifiedPushReceiver : MessagingReceiver() {
             }
         }
 
+        val eventExtras = Bundle().apply {
+            putString(MessageNotificationPlugin.EXTRA_EVENT_ID, summary.eventId)
+        }
         val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(context, CHANNEL_ID)
                 .setContentTitle(summary.title)
@@ -312,6 +316,7 @@ class UnifiedPushReceiver : MessagingReceiver() {
                 .setStyle(Notification.BigTextStyle().bigText(summary.text))
                 .setSmallIcon(android.R.drawable.stat_notify_chat)
                 .apply { avatarBitmap?.let { setLargeIcon(it) } }
+                .addExtras(eventExtras)
                 .setAutoCancel(true)
                 .setContentIntent(openIntent)
                 .build()
@@ -323,6 +328,7 @@ class UnifiedPushReceiver : MessagingReceiver() {
                 .setStyle(Notification.BigTextStyle().bigText(summary.text))
                 .setSmallIcon(android.R.drawable.stat_notify_chat)
                 .apply { avatarBitmap?.let { setLargeIcon(it) } }
+                .addExtras(eventExtras)
                 .setAutoCancel(true)
                 .setContentIntent(openIntent)
                 .build()
