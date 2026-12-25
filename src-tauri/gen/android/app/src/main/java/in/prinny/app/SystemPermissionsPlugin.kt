@@ -68,7 +68,8 @@ class SystemPermissionsPlugin(private val activity: Activity) : Plugin(activity)
      *   closed, no answer      false         false        yes
      *
      * Only time tells the last two apart: without a dialog Android's permission
-     * screen is gone in about 0.2 s, and nobody closes a dialog that fast.
+     * screen is gone in about 0.2 s, if it comes at all (Android 17), and
+     * nobody closes a dialog that fast.
      */
     private fun canAskAgain(permissions: List<String>): Boolean {
         if (permissions.any { ActivityCompat.shouldShowRequestPermissionRationale(current, it) }) {
@@ -140,6 +141,9 @@ class SystemPermissionsPlugin(private val activity: Activity) : Plugin(activity)
 
         /** Call before a request: afterwards the flag has already changed. */
         fun noteRequest(activity: Activity, permissions: List<String>) {
+            // Android 17 answers a blocked request without pausing us at all,
+            // and an older pause must not pass for a dialog.
+            MainActivity.lastPauseMs = 0
             for (permission in permissions) {
                 askableBefore[permission] =
                     ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)

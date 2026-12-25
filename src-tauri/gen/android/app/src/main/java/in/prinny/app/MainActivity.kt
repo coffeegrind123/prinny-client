@@ -155,13 +155,12 @@ class MainActivity : TauriActivity() {
         private const val GEOLOCATION_REPEAT_MS = 3000L
 
         /**
-         * How long the activity was last paused. Android's permission screen
-         * pauses it, whether or not there is a dialog to answer
-         * (SystemPermissionsPlugin.canAskAgain).
+         * How long the activity was paused since the last permission request,
+         * or 0. Android's permission screen pauses it, whether or not there is
+         * a dialog to answer (SystemPermissionsPlugin.canAskAgain).
          */
         @Volatile
         var lastPauseMs: Long = 0L
-            private set
 
         /** What WebChromeClient.onProgressChanged reports for a finished page. */
         private const val PAGE_LOADED = 100
