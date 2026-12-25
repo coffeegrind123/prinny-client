@@ -84,6 +84,30 @@ class MessageNotificationPlugin(private val activity: Activity) : Plugin(activit
                 ?.contains(roomId) == true
         }
 
+        private const val REMEMBERED_EVENTS = 100
+        private val postedEvents = LinkedHashSet<String>()
+
+        /**
+         * Whether nobody has posted this event yet. The page keeps running in
+         * the background (ForegroundService), so a push and the page can both
+         * have the same message to show.
+         */
+        @Synchronized
+        fun claimEvent(eventId: String?): Boolean {
+            if (eventId == null) return true
+            if (!postedEvents.add(eventId)) return false
+            if (postedEvents.size > REMEMBERED_EVENTS) {
+                postedEvents.remove(postedEvents.first())
+            }
+            return true
+        }
+
+        /**
+         * One notification per room, whoever posts it: a newer one replaces it,
+         * and reading the room elsewhere clears it (UnifiedPushReceiver).
+         */
+        fun roomNotificationId(roomId: String): Int = roomId.hashCode()
+
         /** A new activity is starting: stash clicks until its page is ready. */
         fun onPageGone() {
             pageCreated = false
@@ -185,6 +209,13 @@ class MessageNotificationPlugin(private val activity: Activity) : Plugin(activit
         val args = invoke.parseArgs(ShowMessageNotificationArgs::class.java)
         ensureChannel()
 
+        val notificationId = args.notificationId
+            ?: args.roomId?.let { roomNotificationId(it) }
+            ?: nextId++
+        // The push may have been first. Post over it all the same: in an
+        // encrypted room only the page can read the message. But alert once.
+        val alreadyAlerted = !claimEvent(args.eventId)
+
         val openIntent = Intent(activity, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             args.roomId?.let { putExtra("roomId", it) }
@@ -192,7 +223,7 @@ class MessageNotificationPlugin(private val activity: Activity) : Plugin(activit
         }
         val pendingIntent = PendingIntent.getActivity(
             activity,
-            (args.notificationId ?: nextId),
+            notificationId,
             openIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
@@ -203,6 +234,7 @@ class MessageNotificationPlugin(private val activity: Activity) : Plugin(activit
             .setStyle(NotificationCompat.BigTextStyle().bigText(args.body))
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(alreadyAlerted)
             .setContentIntent(pendingIntent)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
@@ -227,7 +259,6 @@ class MessageNotificationPlugin(private val activity: Activity) : Plugin(activit
             }
         }
 
-        val notificationId = args.notificationId ?: nextId++
         val nm = activity.getSystemService(NotificationManager::class.java)
         nm?.notify(notificationId, builder.build())
 

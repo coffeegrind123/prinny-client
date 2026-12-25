@@ -250,7 +250,9 @@ class UnifiedPushReceiver : MessagingReceiver() {
          * message" — so reading on another device *created* a notification
          * instead of dismissing one.
          */
-        val notificationId = summary.roomId?.hashCode() ?: NOTIFICATION_ID
+        val notificationId = summary.roomId
+            ?.let { MessageNotificationPlugin.roomNotificationId(it) }
+            ?: NOTIFICATION_ID
         if (summary.eventId == null || summary.unreadCount == 0) {
             Log.i(TAG, "Clearing notification (read elsewhere), unread=${summary.unreadCount}")
             context.getSystemService(NotificationManager::class.java)?.cancel(notificationId)
@@ -262,6 +264,11 @@ class UnifiedPushReceiver : MessagingReceiver() {
         // room elsewhere tidies the shade as usual.
         if (MessageNotificationPlugin.isRoomSuppressed(context, summary.roomId)) {
             Log.i(TAG, "Not posting: room is archived")
+            return
+        }
+
+        if (!MessageNotificationPlugin.claimEvent(summary.eventId)) {
+            Log.i(TAG, "Not posting: the page already has")
             return
         }
 
@@ -375,7 +382,9 @@ class UnifiedPushReceiver : MessagingReceiver() {
         //
         // Foreground: let JS handle it, so the in-app timeline and the
         // notification stay consistent and we do not double-post.
-        // Not foreground: post from Kotlin, which needs no running JS.
+        // Not foreground: post from Kotlin, which needs no running JS. The page
+        // may be running all the same, so whoever is first claims the event
+        // (MessageNotificationPlugin.claimEvent).
         val plugin = UnifiedPushPlugin.instance
         if (plugin != null && MainActivity.isAppInForeground) {
             plugin.onMessage(message.content)
