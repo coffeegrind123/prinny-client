@@ -74,6 +74,10 @@ join() {
   wait_has 'Start voice call'
   cdp eval "document.querySelector('[aria-label=\"Start voice call\"]').click(), 0" >/dev/null
   wait_has 'Turn off microphone'
+  for _ in $(seq 20); do
+    if levels | grep audio >/dev/null; then break; fi
+    sleep 1
+  done
   echo "$WHO is in the call"
 }
 

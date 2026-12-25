@@ -3,6 +3,7 @@
 # context/live-testing.md.
 #
 #   android-calls.sh              all of them
+#   android-calls.sh back         Back at the first screen leaves the call running
 #   android-calls.sh background   the microphone stays on behind another app, and is let go of afterwards
 #   android-calls.sh buttons      no button that cannot work here
 #   android-calls.sh device       with a microphone chosen in Settings, one refusal is one dialog
@@ -17,8 +18,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/android-lib.sh"
 
 case ${1:-all} in
-  all | background | buttons | device | reload | service) ;;
-  *) echo "usage: $0 [background|buttons|device|reload|service]" >&2; exit 2 ;;
+  all | back | background | buttons | device | reload | service) ;;
+  *) echo "usage: $0 [back|background|buttons|device|reload|service]" >&2; exit 2 ;;
 esac
 
 # ServiceInfo.FOREGROUND_SERVICE_TYPE_*
@@ -43,6 +44,8 @@ uses_microphone() {
 }
 watchdog_set() { adb_ shell dumpsys alarm | grep -F "$PKG/.ForegroundService" >/dev/null; }
 top_padding() { cdp 'getComputedStyle(document.body).paddingTop'; }
+
+in_front() { adb_ shell 'dumpsys window | grep mCurrentFocus' | grep -F "$PKG/" >/dev/null; }
 
 start_call() {
   adb_ shell "pm grant $PKG $MIC" >/dev/null
@@ -89,6 +92,19 @@ reload_case() {
   check 'and so it does after a reload' "$before" "$(top_padding)"
 }
 
+back_case() {
+  start_call
+  # As many as there is history, and one for the first screen.
+  for _ in $(seq 6); do
+    adb_ shell input keyevent BACK >/dev/null
+    sleep 1
+    if ! in_front; then break; fi
+  done
+  check 'Back leaves the app' no "$(until_ 1 in_front)"
+  sleep 3
+  check 'the call goes on' yes "$(until_ 5 enabled 'Turn off microphone')"
+}
+
 buttons_case() {
   start_call
   check 'the camera button is there' yes "$(until_ 10 enabled 'Start camera')"
@@ -113,6 +129,7 @@ device_case() {
 
 adb_ reverse "tcp:$HS_PORT" "tcp:$HS_PORT" >/dev/null
 adb_ reverse "tcp:$LK_PORT" "tcp:$LK_PORT" >/dev/null
+case ${1:-all} in all | back) back_case ;; esac
 case ${1:-all} in all | background) background_case ;; esac
 case ${1:-all} in all | buttons) buttons_case ;; esac
 case ${1:-all} in all | device) device_case ;; esac

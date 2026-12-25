@@ -82,8 +82,12 @@ forget() { # PERMISSION... : as if never asked. Stops the app.
   done
 }
 
+# As the launcher does it. Started without these, Back at the first screen ends
+# the app instead of leaving it in the background.
+LAUNCH="am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $PKG/.MainActivity"
+
 open_app() {
-  adb_ shell "am force-stop $PKG; logcat -c; am start -n $PKG/.MainActivity" >/dev/null
+  adb_ shell "am force-stop $PKG; logcat -c; $LAUNCH" >/dev/null
   wait_page
   if [ -n "${FRONTEND:-}" ]; then
     CDP_PORT=$RELAY_PORT node "$HERE/android-frontend.mjs" "$FRONTEND" &
