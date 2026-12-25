@@ -24,6 +24,8 @@ import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
     /**
@@ -132,6 +134,9 @@ class MainActivity : TauriActivity() {
          * so when the activity resumes, well under a second later.
          */
         private const val GEOLOCATION_REPEAT_MS = 3000L
+
+        /** What WebChromeClient.onProgressChanged reports for a finished page. */
+        private const val PAGE_LOADED = 100
 
         /** Matrix ids are capped well below this; 255 is the spec's own limit. */
         private const val MAX_MATRIX_ID_LEN = 255
@@ -662,6 +667,23 @@ class MainActivity : TauriActivity() {
             } else {
                 super.onReceivedTitle(view, title)
             }
+        }
+
+        /**
+         * An older WebView (109 does, 156 does not) sends the page its safe
+         * area only when that changes, so a reloaded page got none and drew
+         * its header under the clock. Taking the insets away and giving them
+         * back is a change.
+         */
+        override fun onProgressChanged(view: WebView?, newProgress: Int) {
+            if (delegate != null) {
+                delegate.onProgressChanged(view, newProgress)
+            } else {
+                super.onProgressChanged(view, newProgress)
+            }
+            if (view == null || newProgress != PAGE_LOADED) return
+            ViewCompat.dispatchApplyWindowInsets(view, WindowInsetsCompat.CONSUMED)
+            ViewCompat.requestApplyInsets(view)
         }
 
         override fun onPermissionRequest(request: PermissionRequest) {
