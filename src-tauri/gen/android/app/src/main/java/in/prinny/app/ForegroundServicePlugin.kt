@@ -9,6 +9,7 @@ import android.util.Log
 import android.webkit.WebView
 import androidx.core.content.ContextCompat
 import app.tauri.annotation.Command
+import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Invoke
@@ -92,6 +93,7 @@ class ForegroundServicePlugin(private val activity: Activity) : Plugin(activity)
     }
 }
 
+@InvokeArg
 class SetMicrophoneActiveArgs {
     var active: Boolean = false
 }
