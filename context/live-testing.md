@@ -211,8 +211,9 @@ API with a preset alone leaves them at 50, and the client then correctly says
 For the Android app, start it with `PRINNY_CALL_EMULATOR=1 bash scripts/live-test/call.sh up`
 (after a `down`: the mode is fixed when the stack is created). The app talks
 plain http and ws to loopback only, so `adb reverse` ports 8251 and 7880; media
-goes to `10.0.2.2`, the emulator's name for its host. A Chrome in this container
-cannot join in that mode, because the SFU URL is then `ws://localhost:7880`.
+goes to `10.0.2.2`, the emulator's name for its host. `call-peer.sh`
+brings the relay a Chrome in this container needs, because the SFU URL is then
+`ws://localhost:7880`.
 
 Join spinning forever with `chrome-error://` in the widget's frame means the
 page is not allowed to frame itself: `frame-ancestors 'none'` or
@@ -404,6 +405,27 @@ that keeps the connection. Same setup as `android-permissions.sh calls`.
 - **A real phone** needs its serial in both `ANDROID_SERIAL` and
   `ANDROID_PHONE_OK`: the checks take permissions away and stop the app. Give a
   second device its own `FORWARD_PORT`, `RELAY_PORT` and `PRINNY_ACCOUNT` (`bob`).
+
+- **Start the app with the launcher's intent** (`MAIN` + `LAUNCHER`), as
+  `android-lib.sh` does. Other starts change what Back does.
+- **`adb root` breaks the media scan** `android-share.sh files` needs: `adb unroot` first.
+- **A command that fails only in a release** may be missing `@InvokeArg` on its
+  arguments class: R8 then removes the constructor. The error reaches only the
+  page, so call it there: `window.__TAURI_INTERNALS__.invoke(…)`.
+- **What differs by version**: 13 silences a background microphone after 7 s. 14
+  has emulator images that allow `adb root`. 17 closes a permission dialog only
+  with Back, and starts no permission screen once blocked. A current WebView (156)
+  keeps the page at full height under the keyboard and pans it.
+- **"Don't keep activities"** needs a root image: `settings put global
+  always_finish_activities 1`, then `stop; start`. It is read only at boot.
+
+**A phone in the call**: start the stack with `PRINNY_CALL_LAN_IP=<LAN address of
+the Docker host> call.sh up`. The phone, an emulator and `call-peer.sh` can then
+share one call. TCP 7881 and UDP 50100-50120 are open to that network until `down`.
+
+**Push**: Prinny takes only https endpoints. For a local ntfy, let the app register
+and then set the pusher on Synapse by hand, with ntfy in Synapse's network
+namespace and `ip_range_whitelist: ["127.0.0.1"]`.
 
 **The other end**: `call-peer.sh join bob` puts the web client, in a Chrome in the
 container, into the same call. `call-peer.sh levels bob` prints how loud each of
