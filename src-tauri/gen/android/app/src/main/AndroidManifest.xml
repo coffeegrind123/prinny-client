@@ -166,6 +166,16 @@
             </intent-filter>
         </receiver>
 
+        <!-- Lights the screen for an incoming call (see the class). In a task
+             of its own, so that it does not bring the app along. -->
+        <activity
+            android:name=".CallWakeActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- The Decline button of an incoming call. -->
         <receiver
             android:name=".CallDeclineReceiver"

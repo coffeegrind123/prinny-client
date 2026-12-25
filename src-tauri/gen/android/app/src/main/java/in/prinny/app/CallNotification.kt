@@ -31,6 +31,7 @@ object CallNotification {
     private const val PI_OPEN = 20
     private const val PI_ANSWER = 21
     private const val PI_DECLINE = 22
+    private const val PI_WAKE = 23
 
     private const val ACTION_ANSWER = "in.prinny.app.CALL_ANSWER"
     private const val ACTION_DECLINE = "in.prinny.app.CALL_DECLINE"
@@ -62,6 +63,7 @@ object CallNotification {
         ring = current
 
         val open = activityIntent(context, PI_OPEN, Intent(context, MainActivity::class.java))
+        val wake = activityIntent(context, PI_WAKE, Intent(context, CallWakeActivity::class.java))
         val answer = activityIntent(
             context,
             PI_ANSWER,
@@ -95,7 +97,7 @@ object CallNotification {
             // Android 12+ throws on a CallStyle without a full-screen intent.
             // Where the user or Android 14+ withholds the permission, asking
             // for one is enough, and it stays a heads-up notification.
-            .setFullScreenIntent(open, true)
+            .setFullScreenIntent(wake, true)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setOngoing(true)
