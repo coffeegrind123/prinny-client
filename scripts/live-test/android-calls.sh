@@ -160,14 +160,25 @@ peer() { bash "$HERE/call-peer.sh" "$@" >/dev/null; }
 calling() { bash "$HERE/call-peer.sh" screen "$1" | grep -F 'Calling' >/dev/null; }
 not_calling() { ! calling "$1"; }
 
-# press TEXT : a button of the notification, in the opened shade.
+# button TEXT : the bounds of that button on the screen, or nothing.
+# Android 17 has a notification on top only in the dump of all windows, and its
+# buttons' names only as descriptions.
+button() {
+  adb_ shell 'for all in --windows ""; do uiautomator dump $all /sdcard/ui.xml >/dev/null 2>&1 && cat /sdcard/ui.xml; rm -f /sdcard/ui.xml; done' |
+    grep -oiE "(text|content-desc)=.$1.[^>]*bounds=.\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+" |
+    grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+$' | tr -c '0-9\n' ' ' | head -1 || true
+}
+
+# press TEXT : a button of the notification. A call's stays on top of the
+# screen; Android 17 refuses to open the shade over it.
 press() {
   local bounds
-  adb_ shell cmd statusbar expand-notifications >/dev/null
-  sleep 2
-  bounds=$(adb_ shell 'uiautomator dump /sdcard/ui.xml >/dev/null; cat /sdcard/ui.xml' |
-    grep -oiE "text=.$1.[^>]*bounds=.\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+" |
-    grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+$' | tr -c '0-9\n' ' ' | head -1)
+  bounds=$(button "$1")
+  if [ -z "$bounds" ]; then
+    adb_ shell cmd statusbar expand-notifications >/dev/null
+    sleep 2
+    bounds=$(button "$1")
+  fi
   if [ -z "$bounds" ]; then
     echo "no \"$1\" in the notification" >&2
     return
