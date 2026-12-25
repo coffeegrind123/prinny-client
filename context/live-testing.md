@@ -286,6 +286,22 @@ bash scripts/live-test/android-share.sh                        # or: activity | 
 - An app that closes this way leaves no crash log. The record is
   `adb shell dumpsys activity exit-info in.prinny.app`: `EXIT_SELF`, `status=0`.
 
+## Android permission prompts
+
+`android-permissions.sh` refuses the location twice and then asks a third time.
+It checks that each refusal reaches the page and that Android's permission
+screen opens once per request. A refused location used to reopen it several
+times a second, because the WebView repeats a pending location request every
+time the screen closes. No login or homeserver needed; the notes above on the
+emulator and a remote adb server apply.
+
+- After two refusals Android refuses by itself and shows nothing. To start over:
+  `pm revoke in.prinny.app <permission>` and `pm clear-permission-flags
+  in.prinny.app <permission> user-set user-fixed`.
+- Android rejects a permission request made while another one's dialog is open.
+  A script that clicks in the page under a dialog sees that as a refusal.
+- WebView has no `navigator.permissions`.
+
 ## Recipes that found real bugs
 
 **Emoji picked by keyboard lands at the start** (fixed in `focusEditorDOM`,

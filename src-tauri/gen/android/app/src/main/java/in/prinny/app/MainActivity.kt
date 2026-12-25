@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -124,6 +125,13 @@ class MainActivity : TauriActivity() {
          * what keeps injected newlines/NULs out of the id we forward to JS.
          */
         private val PRINTABLE_ASCII = Regex("^[\\x21-\\x7E]+$")
+
+        /**
+         * How soon after a location refusal the WebView repeats the request by
+         * itself (RtcChromeClient.onGeolocationPermissionsShowPrompt). It does
+         * so when the activity resumes, well under a second later.
+         */
+        private const val GEOLOCATION_REPEAT_MS = 3000L
 
         /** Matrix ids are capped well below this; 255 is the spec's own limit. */
         private const val MAX_MATRIX_ID_LEN = 255
@@ -596,6 +604,24 @@ class MainActivity : TauriActivity() {
             delegate?.onJsPrompt(view, url, message, defaultValue, result)
                 ?: super.onJsPrompt(view, url, message, defaultValue, result)
 
+        /** When the location was last refused, or null once that was repeated. */
+        private var geolocationRefusedAt: Long? = null
+
+        /**
+         * Android's permission screen pauses the WebView, and a page that was
+         * hidden loses its pending location request and makes it again when it
+         * is back. So the answer just given never arrives, and this is called a
+         * second time:
+         *
+         *   request -> permission screen -> refused -> page resumes
+         *      ^                                            |
+         *      +---------------- same request --------------+
+         *
+         * Once Android refuses without showing a dialog, that ran forever,
+         * several screens a second. The repeat gets the refusal it missed, with
+         * no screen, so the page stays visible and the answer arrives. A grant
+         * needs nothing: the repeat finds the permission held.
+         */
         override fun onGeolocationPermissionsShowPrompt(
             origin: String?,
             callback: GeolocationPermissions.Callback?
@@ -609,8 +635,24 @@ class MainActivity : TauriActivity() {
                 callback?.invoke(origin, false, false)
                 return
             }
+
+            val refusedAt = geolocationRefusedAt
+            geolocationRefusedAt = null
+            if (refusedAt != null &&
+                SystemClock.elapsedRealtime() - refusedAt < GEOLOCATION_REPEAT_MS &&
+                !hasRuntimePermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+            ) {
+                callback?.invoke(origin, false, false)
+                return
+            }
+
             if (delegate != null) {
-                delegate.onGeolocationPermissionsShowPrompt(origin, callback)
+                delegate.onGeolocationPermissionsShowPrompt(origin) { answeredOrigin, allow, retain ->
+                    if (!allow) {
+                        geolocationRefusedAt = SystemClock.elapsedRealtime()
+                    }
+                    callback?.invoke(answeredOrigin, allow, retain)
+                }
             } else {
                 super.onGeolocationPermissionsShowPrompt(origin, callback)
             }
