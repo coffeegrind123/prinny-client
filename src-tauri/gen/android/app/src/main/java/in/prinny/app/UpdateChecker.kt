@@ -51,6 +51,11 @@ class UpdateChecker(private val context: Context) {
 
     companion object {
         private const val TAG = "UpdateChecker"
+        private val UNFINISHED = setOf(
+            DownloadManager.STATUS_PENDING,
+            DownloadManager.STATUS_RUNNING,
+            DownloadManager.STATUS_PAUSED,
+        )
         private const val RELEASE_JSON_URL =
             "https://github.com/coffeegrind123/prinny-client/releases/download/tauri/release.json"
         private const val PREFS = "prinny_updater"
@@ -395,10 +400,6 @@ class UpdateChecker(private val context: Context) {
                 val received =
                     intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
                 if (received != downloadId) return
-                try {
-                    ctx.unregisterReceiver(this)
-                } catch (_: Exception) {
-                }
 
                 val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
                 val q = DownloadManager.Query().setFilterById(downloadId)
@@ -408,6 +409,15 @@ class UpdateChecker(private val context: Context) {
                     if (cursor == null || !cursor.moveToFirst()) return
                     val statusIdx = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
                     val status = if (statusIdx >= 0) cursor.getInt(statusIdx) else -1
+                    if (status in UNFINISHED) {
+                        // Any app can send this broadcast. The real one follows.
+                        Log.w(TAG, "Ignoring a completion broadcast for a running download")
+                        return
+                    }
+                    try {
+                        ctx.unregisterReceiver(this)
+                    } catch (_: Exception) {
+                    }
                     if (status != DownloadManager.STATUS_SUCCESSFUL) {
                         Log.w(TAG, "Download finished with status=$status")
                         return
@@ -439,16 +449,13 @@ class UpdateChecker(private val context: Context) {
         }
 
         val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
-        // Android 14 (API 34) requires explicit export flags on dynamic
-        // receivers. NOT_EXPORTED: ACTION_DOWNLOAD_COMPLETE is delivered by the
-        // system directly to the app that enqueued the download, so the
-        // receiver never needs to accept broadcasts from other apps. Exported,
-        // any app could fire the action with a guessed EXTRA_DOWNLOAD_ID and
-        // drive us into the install path. The download-id equality check above
-        // stays as a second gate. The flag constant exists from Tiramisu
-        // (API 33) onwards; older targets ignore it.
+        // Exported, because the sender is the system's download app and not the
+        // system itself: NOT_EXPORTED kept the broadcast out, and the install
+        // prompt only came at the next start. A forged one gets nowhere: the id
+        // must match, DownloadManager must say the download is done, and the
+        // file must have the published SHA-256.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
         } else {
             @Suppress("UnspecifiedRegisterReceiverFlag")
             context.registerReceiver(receiver, filter)
