@@ -183,7 +183,14 @@ ring_case() {
 awake() { adb_ shell dumpsys power | grep -F 'mWakefulness=Awake' >/dev/null; }
 in_call() { js "!!document.querySelector('[data-call-embed-container] iframe')"; }
 
-# ring_for SECONDS CALLER : a ring without a caller behind it, which nobody calls off.
+# in_call_state CALLER CONTENT : says that the caller is in the call, or with {} that they left.
+# Prinny ignores a ring from someone who is not.
+in_call_state() {
+  curl -skf -X PUT "$(jq -r .hs_base_url "$DIR/call-$1.json")/_matrix/client/v3/rooms/$(cat "$DIR/call-dm.txt")/state/org.matrix.msc3401.call.member/_@$1:localhost_TEST_m.call" \
+    -H "Authorization: Bearer $(jq -r .access_token "$DIR/call-$1.json")" -d "$2" >/dev/null
+}
+
+# ring_for SECONDS CALLER : a ring that nobody calls off.
 ring_for() {
   local token room url now ref
   token=$(jq -r .access_token "$DIR/call-$2.json")
@@ -201,6 +208,7 @@ ring_states_case() {
   if [ "$ACCOUNT" = bob ]; then caller=alice; fi
   adb_ shell "pm grant $PKG $MIC; pm grant $PKG android.permission.POST_NOTIFICATIONS" >/dev/null
   open_call_room
+  in_call_state $caller '{"application":"m.call","call_id":"","device_id":"TEST","scope":"m.room","expires":14400000,"focus_active":{"type":"livekit","focus_selection":"oldest_membership"},"foci_preferred":[]}'
 
   ring_for 12 $caller
   check 'in front: the dialog' yes "$(until_ 10 dialog)"
@@ -231,6 +239,7 @@ ring_states_case() {
   sleep 2
   check 'and it is still ringing' yes "$(until_ 2 ringing)"
   adb_ shell 'input keyevent WAKEUP; wm dismiss-keyguard' >/dev/null
+  in_call_state $caller '{}'
 }
 
 # With a device chosen, LiveKit asks a second time as soon as the first request
