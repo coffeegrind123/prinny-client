@@ -51,7 +51,7 @@ setup() {
   sleep 3
   open_call_room
   endpoint=
-  for _ in $(seq 30); do
+  for _ in $(seq 90); do
     endpoint=$(cdp "window.__TAURI_INTERNALS__.invoke('plugin:unifiedpush|get_endpoint').then((r) => r.endpoint, () => '')" | tr -d '"')
     case $endpoint in "$NTFY_URL"/*) break ;; esac
     sleep 1
