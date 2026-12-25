@@ -756,7 +756,7 @@ JS: startForegroundService()
 
 **Permissions required:**
 - `FOREGROUND_SERVICE` — to start a foreground service
-- `FOREGROUND_SERVICE_DATA_SYNC` — Android 14+ foreground service type
+- `FOREGROUND_SERVICE_SPECIAL_USE` — the service type from Android 14 on; `dataSync` (`FOREGROUND_SERVICE_DATA_SYNC`) before it. Not `dataSync` on 15+: Android crashes the app after 6 hours in the background
 - `POST_NOTIFICATIONS` — to show the persistent notification (Android 13+)
 
 **Files:**
