@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# What Android does with a call in the installed app. See "Calls on Android" in
+# context/live-testing.md.
+#
+#   android-calls.sh              all of them
+#   android-calls.sh background   the microphone stays on behind another app, and is let go of afterwards
+#   android-calls.sh buttons      no button that cannot work here
+#   android-calls.sh device       with a microphone chosen in Settings, one refusal is one dialog
+#   android-calls.sh reload       the page keeps clear of the status bar after a reload
+#   android-calls.sh service      the background service has no time limit, and its watchdog is set
+#
+# Needs what `android-permissions.sh calls` needs, and takes the same variables.
+set -euo pipefail
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=scripts/live-test/android-lib.sh
+. "$HERE/android-lib.sh"
+
+case ${1:-all} in
+  all | background | buttons | device | reload | service) ;;
+  *) echo "usage: $0 [background|buttons|device|reload|service]" >&2; exit 2 ;;
+esac
+
+# ServiceInfo.FOREGROUND_SERVICE_TYPE_*
+MICROPHONE=0x80
+SPECIAL_USE=0x40000000
+
+# Android's own word on whether it feeds the app silence: a silenced capture is
+# not an error, so neither the page nor LiveKit can tell. This is the list of
+# captures going on; the log of past ones below it has another format.
+capture() { adb_ shell dumpsys audio | grep -F "pack:$PKG -- " || true; }
+recording_now() { [ -n "$(capture)" ]; }
+hears() { capture | grep -F 'silenced:false' >/dev/null; }
+
+service() { adb_ shell dumpsys activity services "$PKG/.ForegroundService"; }
+service_is() { service | grep -F "$1" >/dev/null; }
+# Android 13 and older do not print the types; there `hears` has to do.
+service_types() { service | grep -oE 'types=0x[0-9A-Fa-f]+' | head -1 | sed -E 's/types=0x0*/0x/'; }
+uses_microphone() {
+  local types
+  types=$(service_types)
+  if [ -z "$types" ]; then hears; else [ $((types & MICROPHONE)) -ne 0 ]; fi
+}
+watchdog_set() { adb_ shell dumpsys alarm | grep -F "$PKG/.ForegroundService" >/dev/null; }
+top_padding() { cdp 'getComputedStyle(document.body).paddingTop'; }
+
+start_call() {
+  adb_ shell "pm grant $PKG $MIC" >/dev/null
+  open_call_room
+  click_label 'Start voice call'
+  check 'the call starts with the microphone on' yes "$(until_ 60 enabled 'Turn off microphone')"
+}
+
+background_case() {
+  start_call
+  check 'in front: Android lets it hear' yes "$(until_ 15 hears)"
+  check 'the service says it uses the microphone' yes "$(until_ 5 uses_microphone)"
+  adb_ shell input keyevent HOME >/dev/null
+  # Android 13 takes the microphone away 7 seconds after the app is left.
+  sleep 15
+  check 'behind another app: Android lets it hear' yes "$(until_ 5 hears)"
+  # Ends the call from there, as when the others leave or the app is on another screen.
+  click_label 'Disconnect' || click_text 'End'
+  check 'after the call: the microphone is let go of' no "$(until_ 10 recording_now)"
+  check 'after the call: so is the service type' no "$(until_ 5 uses_microphone)"
+}
+
+# The service that keeps the connection. No call needed.
+service_case() {
+  open_call_room
+  check 'the service runs in the foreground' yes "$(until_ 15 service_is 'isForeground=true')"
+  if [ "$(adb_ shell getprop ro.build.version.sdk)" -ge 34 ]; then
+    # dataSync ends in a crash after 6 hours in the background (Android 15).
+    check 'it is not of a type with a time limit' "$SPECIAL_USE" "$(service_types)"
+  fi
+  check 'the watchdog alarm is set' yes "$(until_ 5 watchdog_set)"
+}
+
+# Older WebViews lose the safe area when the page reloads.
+reload_case() {
+  local before
+  open_call_room
+  before=$(top_padding)
+  check 'the page starts below the status bar' no "$([ "$before" = '"0px"' ] && echo yes || echo no)"
+  cdp 'location.reload(), 0' >/dev/null
+  sleep 3
+  wait_page
+  sleep 3
+  check 'and so it does after a reload' "$before" "$(top_padding)"
+}
+
+buttons_case() {
+  start_call
+  check 'the camera button is there' yes "$(until_ 10 enabled 'Start camera')"
+  check 'no screen share button' no "$(until_ 5 enabled 'Start screenshare')"
+}
+
+# With a device chosen, LiveKit asks a second time as soon as the first request
+# fails, and a second refusal is Android's last.
+device_case() {
+  forget $MIC
+  open_call_room
+  cdp "localStorage.setItem('matrix-setting-audio-input', JSON.stringify('chosen-device')), 0" >/dev/null
+  adb_ shell logcat -c >/dev/null
+  click_label 'Start voice call'
+  check 'joining asks for the microphone' yes "$(until_ 60 prompt_open)"
+  tap_refuse
+  sleep 5
+  check 'one refusal is one dialog' 1 "$(prompts_started)"
+  check 'and no second one is open' no "$(until_ 1 prompt_open)"
+  cdp "localStorage.removeItem('matrix-setting-audio-input'), 0" >/dev/null
+}
+
+adb_ reverse "tcp:$HS_PORT" "tcp:$HS_PORT" >/dev/null
+adb_ reverse "tcp:$LK_PORT" "tcp:$LK_PORT" >/dev/null
+case ${1:-all} in all | background) background_case ;; esac
+case ${1:-all} in all | buttons) buttons_case ;; esac
+case ${1:-all} in all | device) device_case ;; esac
+case ${1:-all} in all | reload) reload_case ;; esac
+case ${1:-all} in all | service) service_case ;; esac
+
+exit $failed

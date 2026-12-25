@@ -344,7 +344,9 @@ can be another one than the container (`host.docker.internal` below).
    build is served without the CSP header, so a CSP problem only shows in a
    release. Repeat the run on the released APK.
 
-6. **Clean up**: `bash scripts/live-test/call.sh down`, then `$ADB -s emulator-5554 emu kill`.
+6. **Clean up**: `bash scripts/live-test/call.sh down`, then `adb -s emulator-5554 emu kill` on the
+   emulator's own machine. From the container it fails with "could not connect to
+   TCP port 5554": that command does not go through the adb server.
 
 Looking around by hand:
 
@@ -380,6 +382,32 @@ bash scripts/live-test/android-share.sh                        # or: activity | 
   machine's loopback.
 - An app that closes this way leaves no crash log. The record is
   `adb shell dumpsys activity exit-info in.prinny.app`: `EXIT_SELF`, `status=0`.
+
+## Calls on Android
+
+`android-calls.sh` checks what the system does with a call and with the service
+that keeps the connection. Same setup as `android-permissions.sh calls`.
+
+- **A silenced microphone is not an error.** From Android 11 on, an app in the
+  background records silence unless its foreground service has the `microphone`
+  type. The track stays live and LiveKit still counts it. `dumpsys audio` knows:
+  the capture's line says `silenced:true`.
+- **`dataSync` services get 6 hours in the background** (Android 15, for apps
+  targeting it), counted anew each time the app is opened. Then Android crashes
+  the app with `ForegroundServiceDidNotStopInTimeException`, and restarts only the
+  service, without a page. We use `specialUse` for that reason. To see a limit run
+  out in half a minute:
+  `device_config put activity_manager data_sync_fgs_timeout_duration 30000`, and
+  `device_config delete activity_manager data_sync_fgs_timeout_duration` after.
+- **Exact alarms need a permission from Android 12 on** and throw without it.
+  `dumpsys alarm` lists what is really set.
+- **A real phone** needs its serial in both `ANDROID_SERIAL` and
+  `ANDROID_PHONE_OK`: the checks take permissions away and stop the app. Give a
+  second device its own `FORWARD_PORT`, `RELAY_PORT` and `PRINNY_ACCOUNT` (`bob`).
+
+**The other end**: `call-peer.sh join bob` puts the web client, in a Chrome in the
+container, into the same call. `call-peer.sh levels bob` prints how loud each of
+the others is; 0 is what a silenced microphone sends. It needs `serve.sh start`.
 
 ## Android permission prompts
 
