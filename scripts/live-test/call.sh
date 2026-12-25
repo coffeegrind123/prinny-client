@@ -5,7 +5,7 @@
 # context/live-testing.md, "Calls (Synapse + LiveKit)". Conduit (homeserver.sh)
 # has no MatrixRTC.
 #
-#   call.sh up      start everything, register alice + bob, create a shared room
+#   call.sh up      start everything, register alice, bob, carol + dave, create a shared room
 #   call.sh status  the room's call members (m.rtc.member / org.matrix.msc3401.call.member) and LiveKit rooms
 #   call.sh down    remove the containers, the network and the volumes
 #
@@ -28,12 +28,25 @@
 # through `adb reverse`. lk-jwt-service runs in LiveKit's network namespace,
 # where that same LiveKit URL is right too.
 #
+# PRINNY_CALL_LAN_IP=<the Docker host's LAN address> (on `up`, instead of the
+# above) does the same for a phone on that network, and an emulator can still
+# join: LiveKit gets the LAN address, and the media ports are published on it.
+# That opens TCP 7881 and UDP 50100-50120 to the network until `down`; signalling
+# and the homeserver stay on loopback, through `adb reverse`.
+#
 # Synapse sits behind Caddy (the client only talks https to a homeserver);
 # accept its certificate once per fresh `up`, as for synapse.sh.
 set -euo pipefail
 
 NET=prinny-call
-if [ -n "${PRINNY_CALL_EMULATOR:-}" ]; then
+MEDIA_BIND=127.0.0.1
+if [ -n "${PRINNY_CALL_LAN_IP:-}" ]; then
+  # The rest of the script treats a phone like an emulator with another address.
+  PRINNY_CALL_EMULATOR=1
+  LK_IP=$PRINNY_CALL_LAN_IP
+  SUBNET=${LK_IP%.*}.0/24
+  MEDIA_BIND=$LK_IP
+elif [ -n "${PRINNY_CALL_EMULATOR:-}" ]; then
   SUBNET=10.0.2.0/24
   LK_IP=10.0.2.2
 else
@@ -186,7 +199,7 @@ cmd_up() {
     http=(-p "127.0.0.1:${HTTP_PORT}:8008")
   fi
   if [ -z "$SELF" ] || [ -n "${PRINNY_CALL_EMULATOR:-}" ]; then
-    media=(-p 127.0.0.1:7881:7881 -p 127.0.0.1:50100-50120:50100-50120/udp)
+    media=(-p "$MEDIA_BIND:7881:7881" -p "$MEDIA_BIND:50100-50120:50100-50120/udp")
   fi
 
   start_or_run "$LK" --network "$NET" --ip "$LK_IP" -p "127.0.0.1:${LK_PORT}:7880" "${media[@]}" \
@@ -222,28 +235,31 @@ start_or_run() {
 
 seed() {
   mkdir -p "$DIR"
-  for u in alice bob; do
+  for u in alice bob carol dave; do
     docker exec "$SYN" register_new_matrix_user -c /data/homeserver.yaml -u "$u" -p "$PASSWORD" --no-admin \
       http://localhost:8008 >/dev/null 2>&1 || true
   done
-  [ -s "$DIR/call-alice.json" ] || login alice >"$DIR/call-alice.json"
-  [ -s "$DIR/call-bob.json" ] || login bob >"$DIR/call-bob.json"
+  for u in alice bob carol dave; do
+    [ -s "$DIR/call-$u.json" ] || login "$u" >"$DIR/call-$u.json"
+  done
   [ -s "$DIR/call-room.txt" ] && return 0
 
-  local a b room
+  local a room
   a=$(jq -r .access_token "$DIR/call-alice.json")
-  b=$(jq -r .access_token "$DIR/call-bob.json")
   # Members may join calls, as in rooms made with Create Room
   # (create-room/utils.ts); the preset's default of 50 says "no permission".
   room=$(curl -sk -X POST "$HS/_matrix/client/v3/createRoom" -H "Authorization: Bearer $a" \
     -H 'Content-Type: application/json' \
-    -d '{"name":"Call Test","preset":"private_chat","invite":["@bob:localhost"],
+    -d '{"name":"Call Test","preset":"private_chat","invite":["@bob:localhost","@carol:localhost","@dave:localhost"],
       "power_level_content_override":{"events":{"org.matrix.msc3401.call.member":0,"m.rtc.member":0}}}' |
     jq -r .room_id)
-  curl -sk -X POST "$HS/_matrix/client/v3/join/$room" -H "Authorization: Bearer $b" \
-    -H 'Content-Type: application/json' -d '{}' >/dev/null
+  for u in bob carol dave; do
+    curl -sk -X POST "$HS/_matrix/client/v3/join/$room" \
+      -H "Authorization: Bearer $(jq -r .access_token "$DIR/call-$u.json")" \
+      -H 'Content-Type: application/json' -d '{}' >/dev/null
+  done
   echo "$room" >"$DIR/call-room.txt"
-  echo "room $room; sessions $DIR/call-alice.json $DIR/call-bob.json"
+  echo "room $room; sessions $DIR/call-{alice,bob,carol,dave}.json"
 }
 
 cmd_status() {
@@ -264,7 +280,7 @@ cmd_down() {
     docker network disconnect "$NET" "$SELF" >/dev/null 2>&1 || true
   fi
   docker network rm "$NET" >/dev/null 2>&1 || true
-  rm -f "$DIR/call-alice.json" "$DIR/call-bob.json" "$DIR/call-room.txt"
+  rm -f "$DIR"/call-{alice,bob,carol,dave}.json "$DIR/call-room.txt"
   echo "removed the call stack"
 }
 

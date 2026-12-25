@@ -5,7 +5,7 @@
 #   android-calls.sh              all of them
 #   android-calls.sh back         Back at the first screen leaves the call running
 #   android-calls.sh background   the microphone stays on behind another app, and is let go of afterwards
-#   android-calls.sh buttons      no button that cannot work here
+#   android-calls.sh buttons      the call can be seen, and no button that cannot work here
 #   android-calls.sh device       with a microphone chosen in Settings, one refusal is one dialog
 #   android-calls.sh reload       the page keeps clear of the status bar after a reload
 #   android-calls.sh service      the background service has no time limit, and its watchdog is set
@@ -108,6 +108,11 @@ back_case() {
 buttons_case() {
   start_call
   check 'the camera button is there' yes "$(until_ 10 enabled 'Start camera')"
+  check 'the call is in front of the page' yes "$(until_ 5 js "(() => {
+    const frame = document.querySelector('[data-call-embed-container] iframe');
+    const { x, y, width, height } = frame.getBoundingClientRect();
+    return document.elementFromPoint(x + width / 2, y + height / 2) === frame;
+  })()")"
   check 'no screen share button' no "$(until_ 5 enabled 'Start screenshare')"
 }
 
