@@ -94,7 +94,8 @@ keyboard_case() {
     fi
     sleep 3
   fi
-  adb_ shell settings put secure show_ime_with_hard_keyboard 1 >/dev/null
+  # Only an emulator has a keyboard attached, and a phone's settings are its owner's.
+  case $SERIAL in emulator-*) adb_ shell settings put secure show_ime_with_hard_keyboard 1 >/dev/null ;; esac
   before=$(cdp innerHeight)
   spot=$(cdp "(() => {
     const { x, y, height } = document.querySelector('[data-slate-editor]').getBoundingClientRect();
