@@ -1,6 +1,7 @@
 package `in`.prinny.app
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -61,6 +62,24 @@ class MainActivity : TauriActivity() {
      */
     override val handleBackNavigation: Boolean
         get() = true
+
+    /**
+     * With no history left, wry passes Back on to Android, which finishes this
+     * activity. That destroys the page: a call ends, and nothing syncs while
+     * the foreground service still says it is connected. Leave it running in
+     * the background instead, as Home does.
+     */
+    @SuppressLint("MissingSuperCall")
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        val webView = findWebView(window.decorView as? ViewGroup)
+        if (webView?.canGoBack() == true) {
+            super.onBackPressed()
+            return
+        }
+        moveTaskToBack(true)
+    }
 
     companion object {
         private const val TAG = "MainActivity"
