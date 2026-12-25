@@ -3,6 +3,8 @@ package `in`.prinny.app
 import android.app.Activity
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.WindowCompat
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -16,7 +18,8 @@ class WindowBackgroundArgs {
 }
 
 /**
- * Paints the Activity window in the app's theme background. The JS half is
+ * Paints the Activity window in the app's theme background, and picks dark or
+ * light icons for the system bars to match. The JS half is
  * `cinny/src/app/hooks/useAndroidWindowBackground.ts`.
  *
  * While the IME opens or closes, Android resizes the WebView a frame or more
@@ -27,6 +30,11 @@ class WindowBackgroundArgs {
  */
 @TauriPlugin
 class WindowBackgroundPlugin(private val activity: Activity) : Plugin(activity) {
+    private companion object {
+        /** Above this, black text has more contrast than white (WCAG). */
+        const val LIGHT_LUMINANCE = 0.179
+    }
+
     @Command
     fun setColor(invoke: Invoke) {
         val args = invoke.parseArgs(WindowBackgroundArgs::class.java)
@@ -42,6 +50,13 @@ class WindowBackgroundPlugin(private val activity: Activity) : Plugin(activity) 
         val current = PluginManager.activity ?: activity
         current.runOnUiThread {
             current.window.setBackgroundDrawable(ColorDrawable(color))
+            // enableEdgeToEdge() goes by the system's night mode, once. The app
+            // can have the other theme, and then the clock was dark on dark.
+            val lightTheme = ColorUtils.calculateLuminance(color) > LIGHT_LUMINANCE
+            WindowCompat.getInsetsController(current.window, current.window.decorView).apply {
+                isAppearanceLightStatusBars = lightTheme
+                isAppearanceLightNavigationBars = lightTheme
+            }
             invoke.resolve()
         }
     }
