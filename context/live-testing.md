@@ -208,6 +208,19 @@ room made with Create Room (`create-room/utils.ts`). A room made through the
 API with a preset alone leaves them at 50, and the client then correctly says
 "You don't have permission to join!".
 
+For the Android app, start it with `PRINNY_CALL_EMULATOR=1 bash scripts/live-test/call.sh up`
+(after a `down`: the mode is fixed when the stack is created). The app talks
+plain http and ws to loopback only, so `adb reverse` ports 8251 and 7880; media
+goes to `10.0.2.2`, the emulator's name for its host. A Chrome in this container
+cannot join in that mode, because the SFU URL is then `ws://localhost:7880`.
+
+Join spinning forever with `chrome-error://` in the widget's frame means the
+page is not allowed to frame itself: `frame-ancestors 'none'` or
+`X-Frame-Options: DENY` on `/public/element-call/index.html`. That shipped from
+August to December 2026 in the apps and the self-host nginx configs. `vite
+preview` sends no such headers, so calls tested against it kept working.
+`scripts/check-csp.mjs` now fails the build on it.
+
 Only the front tab renders. A hidden tab runs no ResizeObserver callbacks
 (not even the first one `observe()` promises), so the call embed looks stuck
 after a resize there. Bring the tab forward before measuring layout:
@@ -265,6 +278,90 @@ or sent) and the device's signature by the self-signing key. To watch token refr
 CDP session to each tab with `Network.enable`. The `oauth2/token` request body shows which refresh
 token was spent; a refresh token spent twice is the multi-tab bug. MAS access tokens live 5 min.
 
+## Android app on an emulator
+
+The release APK, driven over DevTools and adb. Never build Android here: install
+a release, and load an unreleased frontend into it (step 5).
+
+```
+ dev container                          Windows
+ adb client ───────────────────────► adb server :5037 ──► emulator-5554
+ cdp.mjs ─► relay :9334 ─► adb forward :9433 ──────────► the app's WebView
+ homeserver in Docker (published port) ◄── adb reverse ── http://localhost:<port>
+```
+
+The emulator and the adb server run on the machine with the Android SDK, which
+can be another one than the container (`host.docker.internal` below).
+
+1. **Start the emulator**, on that machine. `-read-only -no-snapshot` keeps the
+   AVD as it was. Run it detached; it takes about a minute to boot.
+
+   ```powershell
+   & "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -list-avds
+   & "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -avd Pixel_6a_API_33 -port 5554 `
+     -read-only -no-snapshot -no-audio -no-boot-anim -camera-back emulated -camera-front emulated
+   ```
+
+2. **Get adb in the container** (no install needed) and point the scripts at it.
+
+   ```bash
+   export PRINNY_LIVE_DIR=/tmp/prinny-live-test      # your scratchpad in a Claude session
+   mkdir -p "$PRINNY_LIVE_DIR" && cd "$PRINNY_LIVE_DIR"
+   curl -sfLO https://dl.google.com/android/repository/platform-tools-latest-linux.zip
+   python3 -I -m zipfile -e platform-tools-latest-linux.zip . && chmod +x platform-tools/adb
+   export ADB="$PWD/platform-tools/adb -H host.docker.internal"
+   export CDP_HOST=host.docker.internal FORWARD_PORT=9433
+   $ADB devices
+   ```
+
+   A real phone may be on the same adb server. Every command needs
+   `-s emulator-5554`; the scripts add it and refuse any other kind of device.
+   If `adb forward` says "Only one usage of each socket address", the port is
+   taken on the adb server's machine: choose another `FORWARD_PORT`.
+
+3. **Install the release.**
+
+   ```bash
+   gh release download vX.Y.Z -R coffeegrind123/prinny-client -p 'prinny-android-universal.apk*'
+   sha256sum -c prinny-android-universal.apk.sha256
+   $ADB -s emulator-5554 shell pm disable-user --user 0 com.android.vending   # see the share sheet notes
+   $ADB -s emulator-5554 install -r prinny-android-universal.apk
+   ```
+
+4. **Run the scripts**, from `prinny-desktop/`.
+
+   ```bash
+   bash scripts/live-test/android-permissions.sh location
+   PRINNY_CALL_EMULATOR=1 bash scripts/live-test/call.sh up
+   bash scripts/live-test/android-permissions.sh calls
+   bash scripts/live-test/android-share.sh            # needs homeserver.sh up + seed
+   ```
+
+5. **Try a frontend change before releasing it**: `bash scripts/live-test/serve.sh build`,
+   then put `FRONTEND=$PRINNY_LIVE_DIR/dist` in front of `android-permissions.sh`.
+   `android-frontend.mjs` answers the app's requests from that build. The native
+   half stays the installed one, and so does everything in `tauri.conf.json`: the
+   build is served without the CSP header, so a CSP problem only shows in a
+   release. Repeat the run on the released APK.
+
+6. **Clean up**: `bash scripts/live-test/call.sh down`, then `$ADB -s emulator-5554 emu kill`.
+
+Looking around by hand:
+
+- `cdp.mjs shot` hangs on a WebView. Use
+  `$ADB -s emulator-5554 exec-out screencap -p > shot.png`.
+- For `cdp.mjs`, forward `localabstract:webview_devtools_remote_<pid of in.prinny.app>`
+  and go through the relay in `android-permissions.sh`: WebView's DevTools only
+  accepts a localhost Host header. Then `CDP_PORT=9334 CDP_PAGE=:44548`. The
+  forward dies with the process.
+- `pm revoke` kills the app; `pm grant` doesn't, so a grant can be made mid-test
+  as if in the settings.
+- "Permanently refused" without tapping twice:
+  `pm set-permission-flags in.prinny.app <permission> user-set user-fixed`.
+- System dialogs are not in the page. `uiautomator dump` lists their buttons.
+- Whether media arrived is LiveKit's to say: `docker logs prinny-call-livekit`,
+  `mediaTrack published` with its `source`.
+
 ## Android share sheet
 
 `android-share.sh` shares into the installed release APK on an emulator. It
@@ -274,26 +371,30 @@ replaces the activity (`CLEAR_TASK`, a share right after a swipe-away), and that
 
 ```bash
 scripts/live-test/homeserver.sh up && scripts/live-test/homeserver.sh seed
-adb -s emulator-5554 install -r prinny-android-universal.apk   # from the release
 bash scripts/live-test/android-share.sh                        # or: activity | files
 ```
 
-- Start the emulator with `-read-only -no-snapshot` so the AVD keeps nothing.
 - On a Play Store image, disable `com.android.vending` first. It updates WebView
   a few minutes after boot, which kills the app mid-run and looks like the bug.
-- If the adb server is on another machine, set `ADB="adb -H <host>"` and
-  `CDP_HOST=<host>`. The homeserver has to be on that machine's loopback.
+- If the adb server is on another machine, the homeserver has to be on that
+  machine's loopback.
 - An app that closes this way leaves no crash log. The record is
   `adb shell dumpsys activity exit-info in.prinny.app`: `EXIT_SELF`, `status=0`.
 
 ## Android permission prompts
 
-`android-permissions.sh` refuses the location twice and then asks a third time.
+`android-permissions.sh location` refuses the location twice and then asks a third time.
 It checks that each refusal reaches the page and that Android's permission
 screen opens once per request. A refused location used to reopen it several
 times a second, because the WebView repeats a pending location request every
-time the screen closes. No login or homeserver needed; the notes above on the
-emulator and a remote adb server apply.
+time the screen closes. No login or homeserver needed.
+
+`android-permissions.sh calls` refuses the microphone and the camera in a call,
+then allows them in the settings. It needs the call stack in emulator mode (see
+"Calls") and checks on LiveKit's side that the track arrived. Element Call tells
+its host nothing about a refused device, so `captureFailures.ts` wraps the
+widget's `getUserMedia`. A video call asks for both at once, and WebView refuses
+both if the user allowed only one.
 
 - After two refusals Android refuses by itself and shows nothing. To start over:
   `pm revoke in.prinny.app <permission>` and `pm clear-permission-flags

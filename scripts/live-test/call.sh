@@ -20,13 +20,26 @@
 # reach it over UDP; `down` detaches it again. Outside a container, the media
 # ports are published on 127.0.0.1 instead.
 #
+# PRINNY_CALL_EMULATOR=1 (on `up`) also lets an app on an Android emulator join.
+# The emulator sees its host's loopback as 10.0.2.2, so LiveKit gets that same
+# address on the Docker network and media works from both. The app allows
+# cleartext to loopback only and does not trust Caddy's CA, so signalling is
+# ws://localhost:7880 and the homeserver is also on http://localhost:8251, both
+# through `adb reverse`. lk-jwt-service runs in LiveKit's network namespace,
+# where that same LiveKit URL is right too.
+#
 # Synapse sits behind Caddy (the client only talks https to a homeserver);
 # accept its certificate once per fresh `up`, as for synapse.sh.
 set -euo pipefail
 
 NET=prinny-call
-SUBNET=10.213.77.0/24
-LK_IP=10.213.77.10
+if [ -n "${PRINNY_CALL_EMULATOR:-}" ]; then
+  SUBNET=10.0.2.0/24
+  LK_IP=10.0.2.2
+else
+  SUBNET=10.213.77.0/24
+  LK_IP=10.213.77.10
+fi
 SYN=prinny-call-synapse
 LK=prinny-call-livekit
 JWT=prinny-call-jwt
@@ -34,6 +47,7 @@ PROXY=prinny-call-caddy
 VOL=prinny-call-synapse
 CFG=prinny-call-config
 PORT=${PRINNY_CALL_HS_PORT:-8250}
+HTTP_PORT=${PRINNY_CALL_HTTP_PORT:-8251}
 LK_PORT=${PRINNY_CALL_LK_PORT:-7880}
 LK_KEY=prinny-live
 LK_SECRET=prinny-live-test-secret-0123456789abcdef
@@ -53,6 +67,12 @@ HS="https://$HOST:$PORT"
 # The same string for the browser and for lk-jwt-service (which turns ws:// into
 # http:// for LiveKit's API): both reach it through the published port.
 LK_URL="ws://$HOST:$LK_PORT"
+if [ -n "${PRINNY_CALL_EMULATOR:-}" ]; then
+  LK_URL="ws://localhost:$LK_PORT"
+  JWT_HOST=$LK
+else
+  JWT_HOST=$JWT
+fi
 
 wait_ready() {
   for _ in $(seq 1 90); do
@@ -85,7 +105,7 @@ namespaces:
 url: null
 io.element.msc4502.scopes: ["urn:matrix:client:io.element.msc4502:rooms:is_joined"]
 io.element.msc4512.proxy_prefix: "rtc/livekit"
-io.element.msc4512.proxy_url: "http://$JWT:8080"
+io.element.msc4512.proxy_url: "http://$JWT_HOST:8080"
 EOF
   docker run --rm -i -v "$CFG:/cfg" alpine sh -c 'cat > /cfg/livekit.yaml' <<EOF
 port: 7880
@@ -102,7 +122,7 @@ room:
 webhook:
   api_key: $LK_KEY
   urls:
-    - http://$JWT:8080/sfu_webhook
+    - http://$JWT_HOST:8080/sfu_webhook
 logging:
   level: info
 EOF
@@ -144,7 +164,7 @@ EOF
 }
 
 cmd_up() {
-  if [ -n "$SELF" ]; then
+  if [ -n "$SELF" ] || [ -n "${PRINNY_CALL_EMULATOR:-}" ]; then
     NODE_IP=$LK_IP
   else
     NODE_IP=127.0.0.1
@@ -154,26 +174,34 @@ cmd_up() {
     docker network create --subnet "$SUBNET" "$NET" >/dev/null
   fi
   if [ -n "$SELF" ] && ! docker inspect "$SELF" --format '{{json .NetworkSettings.Networks}}' | grep -q "\"$NET\""; then
-    docker network connect "$NET" "$SELF"
+    # A fixed address, or it takes the first free one, which can be LiveKit's.
+    docker network connect --ip "${SUBNET%.0/24}.50" "$NET" "$SELF"
   fi
 
   docker volume inspect "$CFG" >/dev/null 2>&1 || write_configs
   docker volume inspect "$VOL" >/dev/null 2>&1 || write_synapse
 
-  local media=()
-  if [ -z "$SELF" ]; then
+  local media=() http=()
+  if [ -n "${PRINNY_CALL_EMULATOR:-}" ]; then
+    http=(-p "127.0.0.1:${HTTP_PORT}:8008")
+  fi
+  if [ -z "$SELF" ] || [ -n "${PRINNY_CALL_EMULATOR:-}" ]; then
     media=(-p 127.0.0.1:7881:7881 -p 127.0.0.1:50100-50120:50100-50120/udp)
   fi
 
   start_or_run "$LK" --network "$NET" --ip "$LK_IP" -p "127.0.0.1:${LK_PORT}:7880" "${media[@]}" \
     -v "$CFG:/cfg:ro" livekit/livekit-server:latest --config /cfg/livekit.yaml
-  start_or_run "$JWT" --network "$NET" --add-host host.docker.internal:host-gateway \
+  local jwt_net=(--network "$NET" --add-host host.docker.internal:host-gateway)
+  if [ -n "${PRINNY_CALL_EMULATOR:-}" ]; then
+    jwt_net=(--network "container:$LK")
+  fi
+  start_or_run "$JWT" "${jwt_net[@]}" \
     -v "$CFG:/cfg:ro" \
     -e LIVEKIT_URL="$LK_URL" -e LIVEKIT_KEY="$LK_KEY" -e LIVEKIT_SECRET="$LK_SECRET" \
     -e LIVEKIT_HS_SERVER_NAME=localhost -e LIVEKIT_AS_REGISTRATION_FILE=/cfg/registration.yaml \
     -e LIVEKIT_CS_API_URL_OVERRIDES="localhost=http://$SYN:8008" -e LIVEKIT_LOG_LEVEL=debug \
     ghcr.io/element-hq/lk-jwt-service:latest
-  start_or_run "$SYN" --network "$NET" -v "$VOL:/data" -v "$CFG:/cfg:ro" matrixdotorg/synapse:latest
+  start_or_run "$SYN" --network "$NET" "${http[@]}" -v "$VOL:/data" -v "$CFG:/cfg:ro" matrixdotorg/synapse:latest
   start_or_run "$PROXY" --network "$NET" -p "127.0.0.1:${PORT}:${PORT}" caddy:2 \
     caddy reverse-proxy --from "https://host.docker.internal:${PORT}" --to "$SYN:8008" --internal-certs
 

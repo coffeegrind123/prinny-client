@@ -804,6 +804,10 @@ produced from the GitHub release.
 3. Commit + changelog + push; CI builds and signs the APK
 4. Install it from the release on the device
 
+The agent can do step 4 itself on the Windows host's emulator, and can try a
+frontend change inside an already installed release before pushing:
+`context/live-testing.md`, "Android app on an emulator".
+
 ### Iteration (Linux → Windows)
 
 1. Edit source in `cinny/src/` or `src-tauri/`
