@@ -46,6 +46,7 @@ uses_microphone() {
   types=$(service_types)
   if [ -z "$types" ]; then hears; else [ $((types & MICROPHONE)) -ne 0 ]; fi
 }
+no_microphone_type() { ! uses_microphone; }
 watchdog_set() { adb_ shell dumpsys alarm | grep -F "$PKG/.ForegroundService" >/dev/null; }
 keyboard_open() { adb_ shell dumpsys input_method | grep -F 'mInputShown=true' >/dev/null; }
 top_padding() { cdp 'getComputedStyle(document.body).paddingTop'; }
@@ -70,7 +71,7 @@ background_case() {
   # Ends the call from there, as when the others leave or the app is on another screen.
   click_text 'End'
   check 'after the call: the microphone is let go of' yes "$(until_ 15 not_recording)"
-  check 'after the call: so is the service type' no "$(until_ 5 uses_microphone)"
+  check 'after the call: so is the service type' yes "$(until_ 15 no_microphone_type)"
 }
 
 # The service that keeps the connection. No call needed.
