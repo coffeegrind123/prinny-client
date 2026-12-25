@@ -7,6 +7,7 @@
 #   android-calls.sh background   the microphone stays on behind another app, and is let go of afterwards
 #   android-calls.sh buttons      the call can be seen, and no button that cannot work here
 #   android-calls.sh device       with a microphone chosen in Settings, one refusal is one dialog
+#   android-calls.sh keyboard     the page shrinks above the keyboard
 #   android-calls.sh reload       the page keeps clear of the status bar after a reload
 #   android-calls.sh service      the background service has no time limit, and its watchdog is set
 #
@@ -18,8 +19,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/android-lib.sh"
 
 case ${1:-all} in
-  all | back | background | buttons | device | reload | service) ;;
-  *) echo "usage: $0 [back|background|buttons|device|reload|service]" >&2; exit 2 ;;
+  all | back | background | buttons | device | keyboard | reload | service) ;;
+  *) echo "usage: $0 [back|background|buttons|device|keyboard|reload|service]" >&2; exit 2 ;;
 esac
 
 # ServiceInfo.FOREGROUND_SERVICE_TYPE_*
@@ -44,6 +45,7 @@ uses_microphone() {
   if [ -z "$types" ]; then hears; else [ $((types & MICROPHONE)) -ne 0 ]; fi
 }
 watchdog_set() { adb_ shell dumpsys alarm | grep -F "$PKG/.ForegroundService" >/dev/null; }
+keyboard_open() { adb_ shell dumpsys input_method | grep -F 'mInputShown=true' >/dev/null; }
 top_padding() { cdp 'getComputedStyle(document.body).paddingTop'; }
 
 in_front() { adb_ shell 'dumpsys window | grep mCurrentFocus' | grep -F "$PKG/" >/dev/null; }
@@ -78,6 +80,26 @@ service_case() {
     check 'it is not of a type with a time limit' "$SPECIAL_USE" "$(service_types)"
   fi
   check 'the watchdog alarm is set' yes "$(until_ 5 watchdog_set)"
+}
+
+# The page has to shrink above the keyboard, not slide up behind the clock.
+keyboard_case() {
+  local before spot
+  open_call_room
+  adb_ shell settings put secure show_ime_with_hard_keyboard 1 >/dev/null
+  before=$(cdp innerHeight)
+  spot=$(cdp "(() => {
+    const { x, y, height } = document.querySelector('[data-slate-editor]').getBoundingClientRect();
+    return [x + 30, y + height / 2].map((v) => Math.round(v * devicePixelRatio)).join(' ');
+  })()" | tr -d '"')
+  # shellcheck disable=SC2086 # two numbers
+  adb_ shell input tap $spot >/dev/null
+  check 'the keyboard opens' yes "$(until_ 10 keyboard_open)"
+  sleep 2
+  check 'the page gets shorter' yes "$(until_ 5 js "innerHeight < $before")"
+  check 'and is not moved' yes "$(until_ 5 js 'visualViewport.offsetTop === 0')"
+  adb_ shell input keyevent BACK >/dev/null
+  check 'the page gets its height back' yes "$(until_ 5 js "innerHeight === $before")"
 }
 
 # Older WebViews lose the safe area when the page reloads.
@@ -139,6 +161,7 @@ case ${1:-all} in all | back) back_case ;; esac
 case ${1:-all} in all | background) background_case ;; esac
 case ${1:-all} in all | buttons) buttons_case ;; esac
 case ${1:-all} in all | device) device_case ;; esac
+case ${1:-all} in all | keyboard) keyboard_case ;; esac
 case ${1:-all} in all | reload) reload_case ;; esac
 case ${1:-all} in all | service) service_case ;; esac
 
