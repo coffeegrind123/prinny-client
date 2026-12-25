@@ -18,6 +18,7 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import app.tauri.plugin.PluginManager
+import java.util.concurrent.ConcurrentHashMap
 
 @InvokeArg
 class SystemPermissionArgs {
@@ -50,14 +51,34 @@ class SystemPermissionsPlugin(private val activity: Activity) : Plugin(activity)
 
         val result = JSObject()
         result.put("granted", isGranted(name, permissions))
-        // Android has no "blocked" query. After a refusal the rationale flag
-        // means "the dialog can be shown again", and it goes back to false once
-        // the refusal is permanent.
-        result.put(
-            "canAskAgain",
-            permissions.any { ActivityCompat.shouldShowRequestPermissionRationale(current, it) }
-        )
+        result.put("canAskAgain", canAskAgain(permissions))
         invoke.resolve(result)
+    }
+
+    /**
+     * Whether Android will show its dialog again, asked right after a refusal.
+     *
+     * Android has no "blocked" query, only the rationale flag, and that is
+     * false for two opposite answers:
+     *
+     *                          flag before   flag after   dialog again?
+     *   first refusal          false         true         yes
+     *   second refusal         true          false        no
+     *   already blocked        false         false        no, and none was shown
+     *   closed, no answer      false         false        yes
+     *
+     * Only time tells the last two apart: without a dialog Android's permission
+     * screen is gone in about 0.2 s, and nobody closes a dialog that fast.
+     */
+    private fun canAskAgain(permissions: List<String>): Boolean {
+        if (permissions.any { ActivityCompat.shouldShowRequestPermissionRationale(current, it) }) {
+            return true
+        }
+        // Notifications are requested by a plugin of Tauri's, so for those the
+        // flag before is not known and the one after has to do.
+        val before = permissions.mapNotNull { askableBefore[it] }
+        if (before.isEmpty() || before.any { it }) return false
+        return MainActivity.lastPauseMs >= DIALOG_ANSWER_MIN_MS
     }
 
     @Command
@@ -110,7 +131,19 @@ class SystemPermissionsPlugin(private val activity: Activity) : Plugin(activity)
         else -> null
     }
 
-    private companion object {
-        const val NOTIFICATIONS = "notifications"
+    companion object {
+        private const val NOTIFICATIONS = "notifications"
+        private const val DIALOG_ANSWER_MIN_MS = 700L
+
+        /** The rationale flag of each permission when it was last requested. */
+        private val askableBefore = ConcurrentHashMap<String, Boolean>()
+
+        /** Call before a request: afterwards the flag has already changed. */
+        fun noteRequest(activity: Activity, permissions: List<String>) {
+            for (permission in permissions) {
+                askableBefore[permission] =
+                    ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)
+            }
+        }
     }
 }

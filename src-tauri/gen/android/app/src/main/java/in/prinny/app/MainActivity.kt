@@ -135,6 +135,15 @@ class MainActivity : TauriActivity() {
          */
         private const val GEOLOCATION_REPEAT_MS = 3000L
 
+        /**
+         * How long the activity was last paused. Android's permission screen
+         * pauses it, whether or not there is a dialog to answer
+         * (SystemPermissionsPlugin.canAskAgain).
+         */
+        @Volatile
+        var lastPauseMs: Long = 0L
+            private set
+
         /** What WebChromeClient.onProgressChanged reports for a finished page. */
         private const val PAGE_LOADED = 100
 
@@ -276,10 +285,14 @@ class MainActivity : TauriActivity() {
         // tell "app on screen, let JS render it" from "app backgrounded, Kotlin
         // must render it because JS is suspended".
         isAppInForeground = true
+        lastPauseMs = SystemClock.elapsedRealtime() - pausedAt
     }
+
+    private var pausedAt = 0L
 
     override fun onPause() {
         isAppInForeground = false
+        pausedAt = SystemClock.elapsedRealtime()
         super.onPause()
     }
 
@@ -644,6 +657,13 @@ class MainActivity : TauriActivity() {
                 return
             }
 
+            SystemPermissionsPlugin.noteRequest(
+                this@MainActivity,
+                listOf(
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                ),
+            )
             if (delegate != null) {
                 delegate.onGeolocationPermissionsShowPrompt(origin) { answeredOrigin, allow, retain ->
                     if (!allow) {
@@ -747,6 +767,7 @@ class MainActivity : TauriActivity() {
                 return
             }
             pendingWebPermissionRequest = request
+            SystemPermissionsPlugin.noteRequest(this@MainActivity, toRequest)
             webPermissionLauncher.launch(toRequest.toTypedArray())
         }
 
