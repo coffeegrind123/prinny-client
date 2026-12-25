@@ -445,13 +445,15 @@ class MainActivity : TauriActivity() {
         MessageNotificationPlugin.deliverClick(roomId, eventId)
     }
 
-    // `!localpart:server` (room id) or `#alias:server` (room alias).
+    // `!localpart:server` (room id) or `#alias:server` (room alias). From room
+    // version 12 on a room id is `!` and a hash, with no server.
     private fun isValidRoomId(value: String): Boolean {
         if (value.length < 3 || value.length > MAX_MATRIX_ID_LEN) return false
         if (value[0] != '!' && value[0] != '#') return false
         if (!PRINTABLE_ASCII.matches(value)) return false
-        // Must have a server part: a ':' that is neither first nor last.
         val colon = value.indexOf(':')
+        if (value[0] == '!' && colon == -1) return true
+        // The server part: after a ':' that is neither first nor last.
         return colon > 1 && colon < value.length - 1
     }
 
