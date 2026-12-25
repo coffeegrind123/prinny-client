@@ -250,14 +250,7 @@ class MainActivity : TauriActivity() {
             audioCaptureGranted = false
             ForegroundService.microphoneRequested = false
             if (ForegroundService.microphoneActive) {
-                try {
-                    ForegroundService.setMicrophoneActive(this, false)
-                } catch (err: IllegalStateException) {
-                    // Android 12+ may refuse a service start from the
-                    // background. The flag is already cleared, so the
-                    // service's next refresh drops the type.
-                    Log.w(TAG, "Could not refresh the foreground service", err)
-                }
+                ForegroundService.setMicrophoneActive(this, false)
             }
         }
         val webView = findWebView(window.decorView as? ViewGroup)

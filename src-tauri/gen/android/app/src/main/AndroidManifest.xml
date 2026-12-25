@@ -3,6 +3,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Element Call (in-room voice/video) — Android 14+ requires this for
          mic capture from a foreground service so the WebSocket+mic survives
          backgrounding mid-call. -->
@@ -163,12 +164,17 @@
 
         <!-- Foreground service: keeps Matrix WebSocket alive on GrapheneOS (no FCM)
              AND covers microphone capture for Element Call when the app is
-             backgrounded mid-call. Android 14+ requires the type bitmask to
-             match the runtime startForeground() call exactly. -->
+             backgrounded mid-call. The runtime startForeground() call may only
+             use types listed here: specialUse from Android 14 on, dataSync
+             before it. -->
         <service
             android:name=".ForegroundService"
             android:exported="false"
-            android:foregroundServiceType="dataSync|microphone" />
+            android:foregroundServiceType="dataSync|specialUse|microphone">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the connection to the user's own chat server open, so that messages arrive on devices without a Google push service." />
+        </service>
 
         <provider
           android:name="androidx.core.content.FileProvider"

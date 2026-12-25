@@ -17,6 +17,7 @@ import android.net.NetworkRequest
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.content.ContextCompat
 
 /**
@@ -25,11 +26,12 @@ import androidx.core.content.ContextCompat
  *
  * - IMPORTANCE_LOW channel: visible status bar icon, no sound/vibration
  * - Network change detection: restarts on WiFi ↔ mobile switch
- * - AlarmManager watchdog: wakes every 15 min to survive doze kills
+ * - AlarmManager watchdog: wakes about every 15 min to survive doze kills
  */
 class ForegroundService : Service() {
 
     companion object {
+        private const val TAG = "ForegroundService"
         const val CHANNEL_ID = "prinny_foreground"
         const val NOTIFICATION_ID = 1
         const val PI_WATCHDOG = 10
@@ -37,9 +39,13 @@ class ForegroundService : Service() {
         var isRunning = false
             private set
 
+        @Volatile
+        private var running: ForegroundService? = null
+
         // When `true`, startForeground() also includes the MICROPHONE
-        // service type so Android 14+ will let the WebView keep the mic
-        // open during Element Call when the app is backgrounded. Off by
+        // service type so Android 11+ will let the WebView keep the mic
+        // open during Element Call when the app is backgrounded. Without it
+        // Android records silence, which is no error to anyone. Off by
         // default so we don't permanently advertise mic usage to users
         // who never call.
         @Volatile
@@ -56,22 +62,46 @@ class ForegroundService : Service() {
         var microphoneRequested: Boolean = false
 
         fun startWithForeground(service: ForegroundService) {
-            try {
-                val typeBitmask = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    var mask = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                    if (microphoneActive) {
-                        mask = mask or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-                    }
-                    mask
-                } else 0
-
-                service.startForeground(
-                    NOTIFICATION_ID,
-                    service.buildNotification(),
-                    typeBitmask
-                )
-            } catch (_: Exception) {}
+            val withMicrophone =
+                microphoneActive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+            if (withMicrophone && enterForeground(service, microphone = true)) return
+            // Also after a refused microphone: a service that was started and
+            // never gets here is crashed by Android.
+            enterForeground(service, microphone = false)
         }
+
+        private fun enterForeground(service: ForegroundService, microphone: Boolean): Boolean {
+            try {
+                val notification = service.buildNotification()
+                // The overload with a type does not exist before Android 10.
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                    service.startForeground(NOTIFICATION_ID, notification)
+                    return true
+                }
+                var types = connectionType()
+                if (microphone) {
+                    types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                }
+                service.startForeground(NOTIFICATION_ID, notification, types)
+                return true
+            } catch (err: Exception) {
+                Log.e(TAG, "Android refused the foreground service (microphone=$microphone)", err)
+                return false
+            }
+        }
+
+        /**
+         * Not `dataSync` where there is a choice: Android 15 stops that type
+         * after 6 hours in the background and crashes an app that keeps it.
+         * A connection that stays open is what `specialUse` is for; it exists
+         * since Android 14.
+         */
+        private fun connectionType(): Int =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            } else {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            }
 
         /**
          * Toggle whether the foreground service advertises microphone use.
@@ -87,6 +117,12 @@ class ForegroundService : Service() {
          */
         fun setMicrophoneActive(context: Context, active: Boolean) {
             microphoneActive = active
+            // A call can end with the app in the background, where Android 12+
+            // may refuse a start. Dropping the type needs none.
+            if (!active) {
+                running?.let { startWithForeground(it) }
+                return
+            }
             // Restart the foreground state to apply the new type bitmask.
             val intent = Intent(context, ForegroundService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -97,21 +133,24 @@ class ForegroundService : Service() {
         }
 
         /**
-         * Periodic alarm that restarts the service if Android killed it during
-         * doze or due to memory pressure.
+         * Alarm that restarts the service if Android killed it during doze or
+         * due to memory pressure. It fires once, so every start sets the next.
+         *
+         * Not an exact alarm: those need a permission from Android 12, and
+         * without it this threw and there was no watchdog at all.
          */
         fun scheduleWatchdog(context: Context) {
             val am = context.getSystemService(AlarmManager::class.java) ?: return
             val intent = Intent(context, ForegroundService::class.java)
-            val pi = PendingIntent.getService(
-                context, PI_WATCHDOG, intent,
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            )
+            val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            val pi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                PendingIntent.getForegroundService(context, PI_WATCHDOG, intent, flags)
+            } else {
+                PendingIntent.getService(context, PI_WATCHDOG, intent, flags)
+            }
 
             val trigger = SystemClock.elapsedRealtime() + WATCHDOG_INTERVAL_MS
-            try {
-                am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, trigger, pi)
-            } catch (_: Exception) {}
+            am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, trigger, pi)
         }
     }
 
@@ -133,6 +172,7 @@ class ForegroundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        running = this
         startWithForeground(this)
 
         // Listen for network changes
@@ -152,21 +192,30 @@ class ForegroundService : Service() {
             this, connectionChangedReceiver, iif,
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
-
-        // Schedule watchdog alarm
-        scheduleWatchdog(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startWithForeground(this)
         isRunning = true
+        scheduleWatchdog(this)
         return START_STICKY
+    }
+
+    /**
+     * Android's time limit for the service type ran out. A service that stays
+     * after this is crashed within seconds, and the page with it. `specialUse`
+     * has no limit; this is for a type that has, or gets one.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w(TAG, "Android's time limit for service type $fgsType ran out")
+        stopSelf()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
         isRunning = false
+        running = null
 
         connectivityCallback?.let {
             val cm = getSystemService(ConnectivityManager::class.java)
