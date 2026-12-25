@@ -9,6 +9,7 @@
 #   android-calls.sh device       with a microphone chosen in Settings, one refusal is one dialog
 #   android-calls.sh keyboard     the page shrinks above the keyboard
 #   android-calls.sh ring         a call rings behind another app, and stops when it should
+#   android-calls.sh ring-states  in front, with the screen off, run out, and answered by another app
 #   android-calls.sh reload       the page keeps clear of the status bar after a reload
 #   android-calls.sh service      the background service has no time limit, and its watchdog is set
 #
@@ -20,8 +21,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/android-lib.sh"
 
 case ${1:-all} in
-  all | back | background | buttons | device | keyboard | reload | ring | service) ;;
-  *) echo "usage: $0 [back|background|buttons|device|keyboard|reload|ring|service]" >&2; exit 2 ;;
+  all | back | background | buttons | device | keyboard | reload | ring | ring-states | service) ;;
+  *) echo "usage: $0 [back|background|buttons|device|keyboard|reload|ring|ring-states|service]" >&2; exit 2 ;;
 esac
 
 # ServiceInfo.FOREGROUND_SERVICE_TYPE_*
@@ -213,6 +214,60 @@ ring_case() {
   peer hangup $caller || true
 }
 
+awake() { adb_ shell dumpsys power | grep -F 'mWakefulness=Awake' >/dev/null; }
+dialog() { js "document.body.innerText.includes('Incoming Call')"; }
+in_call() { js "!!document.querySelector('[data-call-embed-container] iframe')"; }
+
+# ring_for SECONDS CALLER : a ring without a caller behind it, which nobody calls off.
+ring_for() {
+  local token room url now ref
+  token=$(jq -r .access_token "$DIR/call-$2.json")
+  room=$(cat "$DIR/call-dm.txt")
+  url="$(jq -r .hs_base_url "$DIR/call-$2.json")/_matrix/client/v3/rooms/$room"
+  now=$(date +%s%3N)
+  ref=$(curl -sk "$url/messages?dir=b&limit=1" -H "Authorization: Bearer $token" | jq -r '.chunk[0].event_id')
+  curl -skf -X PUT "$url/send/org.matrix.msc4075.rtc.notification/$now" -H "Authorization: Bearer $token" \
+    -d "{\"lifetime\":$1000,\"sender_ts\":$now,\"notification_type\":\"ring\",\"m.mentions\":{\"room\":true,\"user_ids\":[]},
+      \"m.relates_to\":{\"rel_type\":\"m.reference\",\"event_id\":\"$ref\"}}" >/dev/null
+}
+
+ring_states_case() {
+  local caller=bob
+  if [ "$ACCOUNT" = bob ]; then caller=alice; fi
+  adb_ shell "pm grant $PKG $MIC; pm grant $PKG android.permission.POST_NOTIFICATIONS" >/dev/null
+  open_call_room
+
+  ring_for 12 $caller
+  check 'in front: the dialog' yes "$(until_ 10 dialog)"
+  check 'and no notification' no "$(until_ 2 ringing)"
+  # The clocks here and on the device can be seconds apart.
+  check 'the dialog closes when the ring runs out' no "$(sleep 15; until_ 1 dialog)"
+
+  adb_ shell input keyevent HOME >/dev/null
+  sleep 3
+  ring_for 12 $caller
+  check 'behind another app: it rings' yes "$(until_ 10 ringing)"
+  sleep 12
+  check 'and stops when the ring runs out' yes "$(until_ 8 quiet)"
+
+  ring_for 40 $caller
+  check 'it rings again' yes "$(until_ 10 ringing)"
+  # Any app can start MainActivity. Answering takes the token of the notification's own button.
+  adb_ shell "am start -n $PKG/.MainActivity -a in.prinny.app.CALL_ANSWER --es callToken x" >/dev/null 2>&1
+  check 'another app cannot answer: the dialog' yes "$(until_ 10 dialog)"
+  check 'and no call' no "$(until_ 3 in_call)"
+  click_text 'Reject'
+
+  adb_ shell 'input keyevent HOME; sleep 1; input keyevent SLEEP' >/dev/null
+  check 'the screen is off' no "$(sleep 4; until_ 1 awake)"
+  ring_for 20 $caller
+  check 'with the screen off: it rings' yes "$(until_ 10 ringing)"
+  check 'and the screen turns on' yes "$(until_ 5 awake)"
+  sleep 2
+  check 'and it is still ringing' yes "$(until_ 2 ringing)"
+  adb_ shell 'input keyevent WAKEUP; wm dismiss-keyguard' >/dev/null
+}
+
 # With a device chosen, LiveKit asks a second time as soon as the first request
 # fails, and a second refusal is Android's last.
 device_case() {
@@ -238,6 +293,7 @@ case ${1:-all} in all | device) device_case ;; esac
 case ${1:-all} in all | keyboard) keyboard_case ;; esac
 case ${1:-all} in all | reload) reload_case ;; esac
 case ${1:-all} in all | ring) ring_case ;; esac
+case ${1:-all} in all | ring-states) ring_states_case ;; esac
 case ${1:-all} in all | service) service_case ;; esac
 
 exit $failed

@@ -406,6 +406,15 @@ that keeps the connection. Same setup as `android-permissions.sh calls`.
   `ANDROID_PHONE_OK`: the checks take permissions away and stop the app. Give a
   second device its own `FORWARD_PORT`, `RELAY_PORT` and `PRINNY_ACCOUNT` (`bob`).
 
+- **Incoming calls**: only a direct chat rings, so `call.sh up` makes two for
+  alice and bob, one encrypted (`PEER_ROOM=call-dm-encrypted call-peer.sh ring`).
+  - An encrypted ring that never shows may be the setup's fault: a session used in
+    a second browser or app gets no keys ("never sent this device the key"). `call.sh down` and `up`.
+  - When and why a notification went: `logcat -b events`, `notification_canceled`.
+    The number after its key is the reason: 8 the app, 19 its timeout.
+  - A push for a call names its type and lifetime in a plain room. In an
+    encrypted one it is only `m.room.encrypted`, with a readable `m.reference`
+    relation, which poll answers have too. Nothing is pushed when the caller gives up.
 - **Start the app with the launcher's intent** (`MAIN` + `LAUNCHER`), as
   `android-lib.sh` does. Other starts change what Back does.
 - **`adb root` breaks the media scan** `android-share.sh files` needs: `adb unroot` first.
