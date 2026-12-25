@@ -432,9 +432,21 @@ that keeps the connection. Same setup as `android-permissions.sh calls`.
 the Docker host> call.sh up`. The phone, an emulator and `call-peer.sh` can then
 share one call. TCP 7881 and UDP 50100-50120 are open to that network until `down`.
 
-**Push**: Prinny takes only https endpoints. For a local ntfy, let the app register
-and then set the pusher on Synapse by hand, with ntfy in Synapse's network
-namespace and `ip_range_whitelist: ["127.0.0.1"]`.
+**Push and calls while Prinny is closed**: `android-push.sh`, with the stack
+started as `PRINNY_CALL_PUSH=1 PRINNY_CALL_EMULATOR=1 call.sh up`. That adds ntfy
+on `http://localhost:2586`. The device needs the *debug* APK of the ntfy app
+(its GitHub releases have one): only there can adb set the server. Prinny
+registers https endpoints only, so the script sets the pusher itself.
+
+- `adb root` and an adb restart drop every `adb reverse`. A push that then never
+  arrives looks like a closed app that does not ring; send an ordinary message
+  first as the control.
+- Without a page the app asks the server with a copy of the session
+  (`PushSession.kt`). Only QR sign-ins have tokens that expire. To test those, put
+  a proxy with single-use refresh tokens in front of Synapse and write
+  `refreshToken` and `oauthClientId` into the page's stored session. The SDK does
+  not refresh at all, and says so only in its log, unless `/auth_metadata` has
+  both `query` and `fragment` in `response_modes_supported`.
 
 **The other end**: `call-peer.sh join bob` puts the web client, in a Chrome in the
 container, into the same call. `call-peer.sh levels bob` prints how loud each of

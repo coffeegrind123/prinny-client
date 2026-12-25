@@ -34,6 +34,11 @@
 # That opens TCP 7881 and UDP 50100-50120 to the network until `down`; signalling
 # and the homeserver stay on loopback, through `adb reverse`.
 #
+# PRINNY_CALL_PUSH=1 (on `up`, with one of the two above) adds an ntfy server on
+# http://localhost:2586, also through `adb reverse`, for android-push.sh. It
+# shares Synapse's network namespace: Synapse pushes to no private address but
+# one it was told of, and the endpoint has to be the same URL for the device.
+#
 # Synapse sits behind Caddy (the client only talks https to a homeserver);
 # accept its certificate once per fresh `up`, as for synapse.sh.
 set -euo pipefail
@@ -57,6 +62,8 @@ SYN=prinny-call-synapse
 LK=prinny-call-livekit
 JWT=prinny-call-jwt
 PROXY=prinny-call-caddy
+NTFY=prinny-call-ntfy
+NTFY_PORT=2586
 VOL=prinny-call-synapse
 CFG=prinny-call-config
 PORT=${PRINNY_CALL_HS_PORT:-8250}
@@ -150,6 +157,7 @@ write_synapse() {
   docker run --rm -i -v "$VOL:/data" alpine sh -c 'cat >> /data/homeserver.yaml' <<EOF
 
 public_baseurl: $HS/
+ip_range_whitelist: ["127.0.0.1"]
 app_service_config_files:
   - /cfg/registration.yaml
 experimental_features:
@@ -217,6 +225,13 @@ cmd_up() {
   start_or_run "$SYN" --network "$NET" "${http[@]}" -v "$VOL:/data" -v "$CFG:/cfg:ro" matrixdotorg/synapse:latest
   start_or_run "$PROXY" --network "$NET" -p "127.0.0.1:${PORT}:${PORT}" caddy:2 \
     caddy reverse-proxy --from "https://host.docker.internal:${PORT}" --to "$SYN:8008" --internal-certs
+
+  if [ -n "${PRINNY_CALL_PUSH:-}" ]; then
+    start_or_run "$NTFY" --network "container:$SYN" -e NTFY_BASE_URL="http://localhost:$NTFY_PORT" \
+      -e NTFY_LISTEN_HTTP=":$NTFY_PORT" binwiederhier/ntfy serve
+    start_or_run "$NTFY-port" --network "$NET" -p "127.0.0.1:$NTFY_PORT:$NTFY_PORT" alpine/socat \
+      "tcp-listen:$NTFY_PORT,fork,reuseaddr" "tcp:$SYN:$NTFY_PORT"
+  fi
 
   wait_ready
   seed
@@ -301,7 +316,7 @@ cmd_status() {
 }
 
 cmd_down() {
-  docker rm -f "$PROXY" "$SYN" "$JWT" "$LK" >/dev/null 2>&1 || true
+  docker rm -f "$NTFY" "$NTFY-port" "$PROXY" "$SYN" "$JWT" "$LK" >/dev/null 2>&1 || true
   docker volume rm "$VOL" "$CFG" >/dev/null 2>&1 || true
   if [ -n "$SELF" ]; then
     docker network disconnect "$NET" "$SELF" >/dev/null 2>&1 || true

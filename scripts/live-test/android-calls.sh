@@ -29,13 +29,6 @@ esac
 MICROPHONE=0x80
 SPECIAL_USE=0x40000000
 
-# Android's own word on whether it feeds the app silence: a silenced capture is
-# not an error, so neither the page nor LiveKit can tell. This is the list of
-# captures going on; the log of past ones below it has another format.
-capture() { adb_ shell dumpsys audio | grep -F "pack:$PKG -- " || true; }
-not_recording() { [ -z "$(capture)" ]; }
-hears() { capture | grep -F 'silenced:false' >/dev/null; }
-
 service() { adb_ shell dumpsys activity services "$PKG/.ForegroundService"; }
 service_is() { service | grep -F "$1" >/dev/null; }
 # Android 13 and older do not print the types; there `hears` has to do.
@@ -50,8 +43,6 @@ no_microphone_type() { ! uses_microphone; }
 watchdog_set() { adb_ shell dumpsys alarm | grep -F "$PKG/.ForegroundService" >/dev/null; }
 keyboard_open() { adb_ shell dumpsys input_method | grep -F 'mInputShown=true' >/dev/null; }
 top_padding() { cdp 'getComputedStyle(document.body).paddingTop'; }
-
-in_front() { adb_ shell 'dumpsys window | grep mCurrentFocus' | grep -F "$PKG/" >/dev/null; }
 
 start_call() {
   adb_ shell "pm grant $PKG $MIC" >/dev/null
@@ -151,43 +142,6 @@ buttons_case() {
   check 'no screen share button' no "$(until_ 5 enabled 'Start screenshare')"
 }
 
-# The record of the posted notification, or nothing. The channel's own
-# description is elsewhere in the dump.
-ringing() { adb_ shell dumpsys notification --noredact | grep -E "NotificationRecord\(.*pkg=$PKG .*id=2 " >/dev/null; }
-quiet() { ! ringing; }
-peer() { bash "$HERE/call-peer.sh" "$@" >/dev/null; }
-# Element Call ends an unanswered call by itself once it is declined.
-calling() { bash "$HERE/call-peer.sh" screen "$1" | grep -F 'Calling' >/dev/null; }
-not_calling() { ! calling "$1"; }
-
-# button TEXT : the bounds of that button on the screen, or nothing.
-# Android 17 has a notification on top only in the dump of all windows, and its
-# buttons' names only as descriptions.
-button() {
-  adb_ shell 'for all in --windows ""; do uiautomator dump $all /sdcard/ui.xml >/dev/null 2>&1 && cat /sdcard/ui.xml; rm -f /sdcard/ui.xml; done' |
-    grep -oiE "(text|content-desc)=.$1.[^>]*bounds=.\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+" |
-    grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+$' | tr -c '0-9\n' ' ' | head -1 || true
-}
-
-# press TEXT : a button of the notification. A call's stays on top of the
-# screen; Android 17 refuses to open the shade over it.
-press() {
-  local bounds
-  bounds=$(button "$1")
-  if [ -z "$bounds" ]; then
-    adb_ shell cmd statusbar expand-notifications >/dev/null
-    sleep 2
-    bounds=$(button "$1")
-  fi
-  if [ -z "$bounds" ]; then
-    echo "no \"$1\" in the notification" >&2
-    return
-  fi
-  # shellcheck disable=SC2086 # four numbers
-  set -- $bounds
-  adb_ shell "input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))" >/dev/null
-}
-
 # Bob calls; the app is alice, or the other way round with PRINNY_ACCOUNT=bob.
 ring_case() {
   local caller=bob
@@ -227,7 +181,6 @@ ring_case() {
 }
 
 awake() { adb_ shell dumpsys power | grep -F 'mWakefulness=Awake' >/dev/null; }
-dialog() { js "document.body.innerText.includes('Incoming Call')"; }
 in_call() { js "!!document.querySelector('[data-call-embed-container] iframe')"; }
 
 # ring_for SECONDS CALLER : a ring without a caller behind it, which nobody calls off.
