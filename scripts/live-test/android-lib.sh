@@ -87,7 +87,7 @@ forget() { # PERMISSION... : as if never asked. Stops the app.
 LAUNCH="am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $PKG/.MainActivity"
 
 open_app() {
-  adb_ shell "am force-stop $PKG; logcat -c; $LAUNCH" >/dev/null
+  adb_ shell "input keyevent WAKEUP; wm dismiss-keyguard; am force-stop $PKG; logcat -c; $LAUNCH" >/dev/null
   wait_page
   if [ -n "${FRONTEND:-}" ]; then
     CDP_PORT=$RELAY_PORT node "$HERE/android-frontend.mjs" "$FRONTEND" &

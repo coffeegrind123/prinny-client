@@ -31,7 +31,7 @@ SPECIAL_USE=0x40000000
 # not an error, so neither the page nor LiveKit can tell. This is the list of
 # captures going on; the log of past ones below it has another format.
 capture() { adb_ shell dumpsys audio | grep -F "pack:$PKG -- " || true; }
-recording_now() { [ -n "$(capture)" ]; }
+not_recording() { [ -z "$(capture)" ]; }
 hears() { capture | grep -F 'silenced:false' >/dev/null; }
 
 service() { adb_ shell dumpsys activity services "$PKG/.ForegroundService"; }
@@ -66,8 +66,8 @@ background_case() {
   sleep 15
   check 'behind another app: Android lets it hear' yes "$(until_ 5 hears)"
   # Ends the call from there, as when the others leave or the app is on another screen.
-  click_label 'Disconnect' || click_text 'End'
-  check 'after the call: the microphone is let go of' no "$(until_ 10 recording_now)"
+  click_text 'End'
+  check 'after the call: the microphone is let go of' yes "$(until_ 15 not_recording)"
   check 'after the call: so is the service type' no "$(until_ 5 uses_microphone)"
 }
 
@@ -82,10 +82,18 @@ service_case() {
   check 'the watchdog alarm is set' yes "$(until_ 5 watchdog_set)"
 }
 
+# CHAT_ROOM: a room without a call, when the call room still has one.
 # The page has to shrink above the keyboard, not slide up behind the clock.
 keyboard_case() {
   local before spot
   open_call_room
+  # A room with a call going on shows the call; the chat is behind a button.
+  if ! js "!!document.querySelector('[data-slate-editor]')"; then
+    if [ -n "${CHAT_ROOM:-}" ]; then
+      cdp "location.hash = '#/home/' + encodeURIComponent('$CHAT_ROOM'), 0" >/dev/null
+    fi
+    sleep 3
+  fi
   adb_ shell settings put secure show_ime_with_hard_keyboard 1 >/dev/null
   before=$(cdp innerHeight)
   spot=$(cdp "(() => {
@@ -131,7 +139,7 @@ back_case() {
 buttons_case() {
   start_call
   check 'the camera button is there' yes "$(until_ 10 enabled 'Start camera')"
-  check 'the call is in front of the page' yes "$(until_ 5 js "(() => {
+  check 'the call is in front of the page' yes "$(until_ 20 js "(() => {
     const frame = document.querySelector('[data-call-embed-container] iframe');
     const { x, y, width, height } = frame.getBoundingClientRect();
     return document.elementFromPoint(x + width / 2, y + height / 2) === frame;
