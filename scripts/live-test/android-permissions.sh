@@ -48,7 +48,8 @@ location_cases() {
   ask
   sleep 4
   check 'blocked request is refused' '"code 1"' "$(cdp 'window.__geo' | tr -d '\n' || true)"
-  check 'blocked request does not loop' 1 "$(prompts_started)"
+  # Android 17 starts no screen at all for it, older versions start one.
+  check 'blocked request does not loop' yes "$([ "$(prompts_started)" -le 1 ] && echo yes || echo no)"
   adb_ shell "am force-stop $PKG" >/dev/null
 }
 
@@ -90,7 +91,7 @@ call_cases() {
   check 'refused twice: offers the settings' yes "$(until_ 10 page_says 'Open settings')"
   check 'refused twice: the button still works' yes "$(until_ 5 enabled 'Turn on microphone')"
 
-  # Tapping beside the dialog closes it without an answer, and Android will show
+  # Tapping beside the dialog, or Back, closes it without an answer, and Android will show
   # it again, but reports it like a permission it no longer asks about.
   forget $MIC
   open_call_room
@@ -98,6 +99,9 @@ call_cases() {
   check 'joining asks for the microphone again' yes "$(until_ 60 prompt_open)"
   sleep 1
   adb_ shell input tap 540 200 >/dev/null
+  sleep 2
+  # On Android 17 only Back closes it.
+  if prompt_open; then adb_ shell input keyevent BACK >/dev/null; fi
   check 'dialog closed unanswered: no settings' no "$(until_ 5 page_says 'Open settings')"
   click_label 'Turn on microphone'
   check 'dialog closed unanswered: unmuting asks again' yes "$(until_ 10 prompt_open)"

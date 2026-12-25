@@ -36,7 +36,8 @@ hears() { capture | grep -F 'silenced:false' >/dev/null; }
 service() { adb_ shell dumpsys activity services "$PKG/.ForegroundService"; }
 service_is() { service | grep -F "$1" >/dev/null; }
 # Android 13 and older do not print the types; there `hears` has to do.
-service_types() { service | grep -oE 'types=0x[0-9A-Fa-f]+' | head -1 | sed -E 's/types=0x0*/0x/'; }
+# Android 14 prints them without the 0x.
+service_types() { service | grep -oE ' types=(0x)?[0-9A-Fa-f]+' | head -1 | sed -E 's/ types=(0x)?0*/0x/'; }
 uses_microphone() {
   local types
   types=$(service_types)
