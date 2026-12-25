@@ -6,6 +6,7 @@ import android.content.Context
 import android.util.Log
 import android.webkit.WebView
 import app.tauri.annotation.Command
+import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.Permission
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Plugin
@@ -18,6 +19,15 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 val upScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+
+@InvokeArg
+class SetPushSessionArgs {
+    lateinit var userId: String
+    lateinit var baseUrl: String
+    lateinit var accessToken: String
+    var refreshToken: String? = null
+    var clientId: String? = null
+}
 
 @TauriPlugin(
     permissions = [
@@ -51,6 +61,9 @@ class UnifiedPushPlugin(private val activity: Activity) : Plugin(activity) {
          */
         private const val PREFS = "prinny_unifiedpush"
         private const val KEY_ENDPOINT = "endpoint"
+
+        fun hasEndpoint(context: Context): Boolean =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_ENDPOINT, null) != null
     }
 
     private val prefs by lazy { activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
@@ -115,6 +128,39 @@ class UnifiedPushPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.reject("UnifiedPush registration error: ${e.message}", e)
             }
         }
+    }
+
+    @Command
+    fun setPushSession(invoke: Invoke) {
+        val args = invoke.parseArgs(SetPushSessionArgs::class.java)
+        PushSession.store(
+            activity, args.userId, args.baseUrl, args.accessToken, args.refreshToken, args.clientId,
+        )
+        invoke.resolve()
+    }
+
+    @Command
+    fun clearPushSession(invoke: Invoke) {
+        PushSession.clear(activity)
+        invoke.resolve()
+    }
+
+    /**
+     * Tokens that were refreshed while there was no page (PushSession). On a
+     * thread: a refresh may be under way, and its result is worth the wait.
+     */
+    @Command
+    fun getRenewedTokens(invoke: Invoke) {
+        Thread {
+            val result = JSObject()
+            PushSession.renewedTokens(activity)?.let {
+                result.put("userId", it.getString("userId"))
+                result.put("accessToken", it.getString("accessToken"))
+                result.put("refreshToken", it.getString("refreshToken"))
+                result.put("spent", it.getJSONArray("spent"))
+            }
+            invoke.resolve(result)
+        }.start()
     }
 
     @Command

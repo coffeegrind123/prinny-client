@@ -49,6 +49,12 @@ class ShowCallArgs {
 }
 
 @InvokeArg
+class SetCallPreferencesArgs {
+    var silent: Boolean = false
+    var hideCaller: Boolean = false
+}
+
+@InvokeArg
 class SetSuppressedRoomsArgs {
     var roomIds: Array<String> = arrayOf()
 }
@@ -156,6 +162,9 @@ class MessageNotificationPlugin(private val activity: Activity) : Plugin(activit
         trigger("message-notification-clicked", data)
     }
 
+    /** A pushed call was answered: the page may take it (takeAnsweredCall). */
+    fun emitAnsweredCall() = trigger("call-answered", JSObject())
+
     /** The user pressed a button of the ringing notification (CallNotification). */
     fun emitCallAction(eventId: String, action: String) {
         val data = JSObject()
@@ -239,7 +248,7 @@ class MessageNotificationPlugin(private val activity: Activity) : Plugin(activit
         CallNotification.post(
             activity,
             CallNotification.Call(
-                args.eventId, args.name, args.video, args.silent, args.timeoutMs, avatar,
+                args.eventId, args.roomId, args.name, args.video, args.silent, args.timeoutMs, avatar,
             ),
         )
         invoke.resolve()
@@ -249,6 +258,26 @@ class MessageNotificationPlugin(private val activity: Activity) : Plugin(activit
     fun dismissCall(invoke: Invoke) {
         CallNotification.cancel(activity)
         invoke.resolve()
+    }
+
+    /** How a pushed call rings while there is no page (PushedCall). */
+    @Command
+    fun setCallPreferences(invoke: Invoke) {
+        val args = invoke.parseArgs(SetCallPreferencesArgs::class.java)
+        CallNotification.Preferences(args.silent, args.hideCaller).store(activity)
+        invoke.resolve()
+    }
+
+    /** The call that was answered before this page could hear of it, once. */
+    @Command
+    fun takeAnsweredCall(invoke: Invoke) {
+        val result = JSObject()
+        CallNotification.takeAnswered()?.let {
+            result.put("eventId", it.eventId)
+            result.put("roomId", it.roomId)
+            result.put("video", it.video)
+        }
+        invoke.resolve(result)
     }
 
     /** Clears the room's notification if it is about this event. */

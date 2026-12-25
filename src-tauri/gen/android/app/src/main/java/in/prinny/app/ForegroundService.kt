@@ -61,6 +61,11 @@ class ForegroundService : Service() {
         @Volatile
         var microphoneRequested: Boolean = false
 
+        /** The notification says whether there is a page to keep connected. */
+        fun onPageChanged() {
+            running?.let { startWithForeground(it) }
+        }
+
         fun startWithForeground(service: ForegroundService) {
             val withMicrophone =
                 microphoneActive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
@@ -247,6 +252,12 @@ class ForegroundService : Service() {
         }
     }
 
+    private fun status(): String = when {
+        MainActivity.hasPage -> "Connected to Matrix"
+        UnifiedPushPlugin.hasEndpoint(this) -> "Closed. Calls and messages still arrive"
+        else -> "Closed. Open Prinny to get calls and messages"
+    }
+
     private fun buildNotification(): Notification {
         createNotificationChannel()
 
@@ -260,7 +271,7 @@ class ForegroundService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val n = Notification.Builder(this, CHANNEL_ID)
                 .setContentTitle("Cinny")
-                .setContentText("Connected to Matrix")
+                .setContentText(status())
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setOngoing(true)
                 .setContentIntent(openIntent)
@@ -273,7 +284,7 @@ class ForegroundService : Service() {
             @Suppress("DEPRECATION")
             val n = Notification.Builder(this)
                 .setContentTitle("Cinny")
-                .setContentText("Connected to Matrix")
+                .setContentText(status())
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setOngoing(true)
                 .setContentIntent(openIntent)

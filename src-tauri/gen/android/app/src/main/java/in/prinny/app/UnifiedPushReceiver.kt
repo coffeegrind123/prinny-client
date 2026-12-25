@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.util.Log
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 import org.unifiedpush.android.connector.FailedReason
 import org.unifiedpush.android.connector.MessagingReceiver
@@ -367,6 +368,29 @@ class UnifiedPushReceiver : MessagingReceiver() {
         UnifiedPushPlugin.instance?.onUnregistered()
     }
 
+    private fun pushedCall(context: Context, body: String): PushedCall? = try {
+        val root = JSONObject(body)
+        PushedCall.from(context, root.optJSONObject("notification") ?: root)
+    } catch (e: Exception) {
+        null
+    }
+
+    /**
+     * Not here: it asks the server, and then watches the call for as long as it
+     * rings. The broadcast is held until the notification is up, because Android
+     * may stop a process that has no broadcast to finish.
+     */
+    private fun handleCall(context: Context, call: PushedCall, body: String) {
+        val broadcast: PendingResult? = goAsync()
+        val finished = AtomicBoolean(false)
+        Thread {
+            call.handle(
+                onOther = { showNotification(context, body) },
+                onSettled = { if (finished.compareAndSet(false, true)) broadcast?.finish() },
+            )
+        }.start()
+    }
+
     override fun onMessage(
         context: Context,
         message: PushMessage,
@@ -395,7 +419,12 @@ class UnifiedPushReceiver : MessagingReceiver() {
         if (plugin != null && MainActivity.isAppInForeground) {
             plugin.onMessage(message.content)
         } else {
-            showNotification(context, body)
+            val call = pushedCall(context, body)
+            if (call == null) {
+                showNotification(context, body)
+            } else {
+                handleCall(context.applicationContext, call, body)
+            }
             // Still nudge JS if the process happens to be alive, so the client
             // syncs and the room is up to date when the user opens it. Harmless
             // when JS is suspended — it simply never runs.

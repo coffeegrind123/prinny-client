@@ -103,6 +103,17 @@ class MainActivity : TauriActivity() {
         var isAppInForeground: Boolean = false
             private set
 
+        /** The activity whose WebView runs the page. */
+        @Volatile
+        private var pageOwner: MainActivity? = null
+
+        /**
+         * Whether a page exists, on screen or not. The process and the plugin
+         * objects outlive it: after a swipe-away only the service is left.
+         */
+        val hasPage: Boolean
+            get() = pageOwner != null
+
         /**
          * Origins allowed to obtain mic/camera through the WebView.
          *
@@ -234,7 +245,7 @@ class MainActivity : TauriActivity() {
         // before it destroys the previous one.
         MessageNotificationPlugin.onPageGone()
         ShareTargetPlugin.onPageGone()
-        CallNotification.cancel(this)
+        if (CallNotification.takeAnswer(this, intent) == null) CallNotification.cancel(this)
 
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -268,6 +279,8 @@ class MainActivity : TauriActivity() {
      */
     override fun onWebViewCreate(webView: WebView) {
         super.onWebViewCreate(webView)
+        pageOwner = this
+        ForegroundService.onPageChanged()
         MessageNotificationPlugin.onPageCreated()
         ShareTargetPlugin.onPageCreated()
         webView.post { installRtcPermissionHandler() }
@@ -311,6 +324,11 @@ class MainActivity : TauriActivity() {
      * and foreground-service type of any call it was in.
      */
     override fun onDestroy() {
+        // Unless the next activity has a page already.
+        if (pageOwner === this) {
+            pageOwner = null
+            ForegroundService.onPageChanged()
+        }
         if (!isChangingConfigurations) {
             // Without its page nothing would answer it, or stop it.
             CallNotification.cancel(this)
@@ -353,7 +371,12 @@ class MainActivity : TauriActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         CallNotification.takeAnswer(this, intent)?.let {
-            MessageNotificationPlugin.instance?.emitCallAction(it, MessageNotificationPlugin.CALL_ANSWER)
+            val plugin = MessageNotificationPlugin.instance
+            if (it.pushed) {
+                plugin?.emitAnsweredCall()
+            } else {
+                plugin?.emitCallAction(it.eventId, MessageNotificationPlugin.CALL_ANSWER)
+            }
         }
         handleNotificationIntent(intent)
         handleShareIntent(intent)
