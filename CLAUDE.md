@@ -110,9 +110,17 @@ After the release CI completes, the `release.json` on the `tauri` tag will inclu
 
 **If the release CI fails**, fix the issue, commit, and push to main again — it'll auto-bump to the next version.
 
-**If a macOS job says "The job was not acquired by Runner"**, nothing is broken:
-GitHub had no free runner. `rerun-unacquired.yml` re-runs the failed jobs into
-the same draft, up to 40 attempts, until a newer build exists. Don't re-run by
+**Never push a change to `.github/workflows/` while a build is running.** GitHub
+refuses `GITHUB_TOKEN` any update to a release whose commit has other workflow
+files than `main` ("Resource not accessible by integration"), and no permission
+can allow it. The build can then neither publish nor be re-run into its draft;
+v4.11.329 was lost that way. Wait for it, or accept that the next build replaces
+it.
+
+**If a macOS job says "The job was not acquired by Runner"** or "The hosted
+runner lost communication", nothing is broken: GitHub had no free runner, or
+lost one. `rerun-unacquired.yml` re-runs the failed jobs into the same draft, up
+to 40 attempts (3 for a lost runner), until a newer build exists. Don't re-run by
 hand or push again for it.
 
 ## Webapp distribution (self-hosters)
