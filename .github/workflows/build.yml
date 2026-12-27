@@ -375,8 +375,8 @@ jobs:
         working-directory: cinny
         run: npm audit --omit=dev --audit-level=high
 
-      # Rust deps via RustSec — also a real gate. `|| true` on the install line
-      # meant a failed `cargo install` reported success and the audit never ran.
+      # Rust deps via RustSec — also a real gate, so a failed install must fail
+      # the step. RustSec's own binary: compiling it took 2.5 minutes a run.
       #
       # Six advisories are ignored, individually and with reasons, rather than
       # lowering the gate (see the npm note above — same rule).
@@ -436,9 +436,17 @@ jobs:
       # `cargo update -p zbus@5.19.0` takes it, or the plugins move to zbus 6.
       # Until then it also hides a 6.x below 6.9.0.
       - name: cargo audit (gate)
+        env:
+          AUDIT_VERSION: 0.23.0
+          AUDIT_SHA256: 4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811
         run: |
-          cargo install cargo-audit --locked
-          cargo audit --file src-tauri/Cargo.lock \
+          set -euo pipefail
+          name="cargo-audit-x86_64-unknown-linux-musl-v$AUDIT_VERSION"
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/audit.tgz" \
+            "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v$AUDIT_VERSION/$name.tgz"
+          echo "$AUDIT_SHA256  $RUNNER_TEMP/audit.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/audit.tgz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/$name/cargo-audit" audit --file src-tauri/Cargo.lock \
             --ignore RUSTSEC-2026-0194 \
             --ignore RUSTSEC-2026-0195 \
             --ignore RUSTSEC-2026-0367 \
