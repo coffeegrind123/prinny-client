@@ -2,11 +2,13 @@ name: Re-run jobs that got no runner
 
 # GitHub gives up on a job after 15 minutes when it has no free runner, which
 # has been routine for macOS ("The job was not acquired by Runner of type
-# hosted even after multiple attempts"). One such job fails the whole Build:
-# macos-check stops every platform, macos-universal leaves the release a draft.
+# hosted even after multiple attempts"). Macs also vanish in the middle of a job
+# ("The hosted runner lost communication with the server"). One such job fails
+# the whole Build and leaves the release a draft.
 #
 # Re-runs only the failed jobs, into the same draft release, and only when EVERY
-# unfinished job has that annotation. A build that really failed stays red.
+# unfinished job has one of those annotations. A build that really failed stays
+# red. security-audit is left out of it: a release does not wait for it either.
 
 on:
   workflow_run:
@@ -20,6 +22,9 @@ env:
   # hours. In December 2026 builds needed 8 and 16 attempts, and one failed 18.
   # GitHub's own limit is 50.
   MAX_ATTEMPTS: 40
+  # Far fewer for a lost runner: each costs up to an hour and a half, and a job
+  # that uses up the machine's memory looks the same.
+  MAX_LOST_ATTEMPTS: 3
 
 jobs:
   rerun:
@@ -32,7 +37,7 @@ jobs:
       actions: write
       checks: read
     steps:
-      - name: Re-run if the only failure was a missing runner
+      - name: Re-run if only runners failed
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -55,20 +60,37 @@ jobs:
             echo "::error::run $RUN_ID failed but lists no failed job"
             exit 1
           fi
+          jobs=$(grep -v ' security-audit$' <<< "$jobs" || true)
+          if [ -z "$jobs" ]; then
+            echo "only security-audit failed; the release is out"
+            exit 0
+          fi
 
           # A job's id is also the id of its check run, which has the annotation.
+          limit=$MAX_ATTEMPTS
           while read -r id name; do
-            unacquired=$(gh api "repos/$REPO/check-runs/$id/annotations" \
-              --jq '[.[] | select(.message | startswith("The job was not acquired by Runner"))] | length')
-            if [ "$unacquired" -eq 0 ]; then
-              echo "$name failed on its own; leaving run $RUN_ID red"
-              exit 0
-            fi
-            echo "$name got no runner"
+            cause=$(gh api "repos/$REPO/check-runs/$id/annotations" --jq '
+              [.[].message
+                | if startswith("The job was not acquired by Runner") then "unacquired"
+                  elif startswith("The hosted runner lost communication") then "lost"
+                  else empty end][0] // ""')
+            case "$cause" in
+              unacquired)
+                echo "$name got no runner"
+                ;;
+              lost)
+                echo "$name lost its runner"
+                limit=$MAX_LOST_ATTEMPTS
+                ;;
+              *)
+                echo "$name failed on its own; leaving run $RUN_ID red"
+                exit 0
+                ;;
+            esac
           done <<< "$jobs"
 
-          if [ "$ATTEMPT" -ge "$MAX_ATTEMPTS" ]; then
-            echo "::error::still no runner after $ATTEMPT attempts; re-run $RUN_ID by hand"
+          if [ "$ATTEMPT" -ge "$limit" ]; then
+            echo "::error::no luck with runners after $ATTEMPT attempts; re-run $RUN_ID by hand"
             exit 1
           fi
           gh run rerun "$RUN_ID" --repo "$REPO" --failed
