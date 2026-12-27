@@ -1,0 +1,56 @@
+# For an artifact another job of this run is still making. `needs:` would hold
+# back the whole job until then; this lets it do its own work first and wait
+# only at the point where it cannot go on.
+name: Wait for an artifact of this run
+description: Wait until another job has uploaded an artifact, then download it.
+inputs:
+  name:
+    description: Artifact name.
+    required: true
+  job:
+    description: The job that uploads it. If that job ends without it, this fails at once.
+    required: true
+  path:
+    description: Directory to download into.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Wait for ${{ inputs.name }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RUN: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        NAME: ${{ inputs.name }}
+        JOB: ${{ inputs.job }}
+        # A new call widget can take webapp-zip 45 minutes to get.
+        WAIT_SECONDS: 3000
+      run: |
+        set -euo pipefail
+        deadline=$((SECONDS + WAIT_SECONDS))
+        while :; do
+          # An API error is not an answer: ask again until the deadline.
+          found=$(gh api "$RUN/artifacts?name=$NAME" --jq '.total_count') || found=0
+          if [ "$found" -gt 0 ]; then
+            exit 0
+          fi
+          ended=$(gh api "$RUN/jobs?per_page=100" \
+            --jq ".jobs[] | select(.name == \"$JOB\") | .conclusion // empty") || ended=
+          case "$ended" in
+            failure|cancelled|timed_out|skipped)
+              # rerun-unacquired.yml knows this message by how it starts.
+              echo "::error::Waited for $JOB, which ended as '$ended' without $NAME"
+              exit 1
+              ;;
+          esac
+          if [ "$SECONDS" -ge "$deadline" ]; then
+            echo "::error::no $NAME from $JOB after ${WAIT_SECONDS}s"
+            exit 1
+          fi
+          sleep 5
+        done
+
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}

@@ -551,9 +551,8 @@ jobs:
         with:
           args: --config src-tauri/tauri.ci.json
           # Here and on the other platforms: what fails after a good compile is the
-          # bundling. macOS answers "Resource busy" while it makes the .dmg, and the
-          # tools the bundler downloads arrive without retries. The second attempt
-          # reuses everything already compiled.
+          # bundling. The tools it downloads arrive without retries. The second
+          # attempt reuses everything already compiled.
           retryAttempts: 1
 
       - name: Get version
@@ -804,8 +803,13 @@ jobs:
             "src-tauri/target/release/bundle/appimage/Prinny_desktop-x86_64.AppImage.tar.gz" \
             "src-tauri/target/release/bundle/appimage/Prinny_desktop-x86_64.AppImage.tar.gz.sig"
 
-  # ── macOS universal ─────────────────────────────────────────────
-  macos-universal:
+  # ── macOS ───────────────────────────────────────────────────────
+  # One app for both architectures, compiled on two machines: one after the
+  # other they took half an hour and every release waited for them. This job
+  # compiles x86_64. macos-universal compiles aarch64, merges the two with
+  # `lipo` and bundles, which is what `tauri build --target
+  # universal-apple-darwin` does by itself.
+  macos-x86_64:
     needs: [create-release]
     if: needs.create-release.outputs.created == 'true'
     # Intel for the same reason as macos-check.
@@ -813,7 +817,7 @@ jobs:
     # Ceiling, not an estimate: slowest success 44m on Intel. See the note on `timeout-minutes` above.
     timeout-minutes: 90
     permissions:
-      contents: write
+      contents: read
       actions: read  # frontend-dist looks for the artifact
     env:
       PRINNY_VERSION: ${{ needs.create-release.outputs.tag }}
@@ -828,7 +832,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: x86_64-apple-darwin
 
       - name: Install tauri dependencies
         run: npm ci --ignore-scripts
@@ -844,16 +848,93 @@ jobs:
         with:
           config: config.json
 
-      - name: Build with Tauri
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
+      - name: Compile
+        run: npm run tauri -- build --target x86_64-apple-darwin --no-bundle --config src-tauri/tauri.ci.json
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: macos-x86_64-binary
+          path: src-tauri/target/x86_64-apple-darwin/release/prinny
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 1
+          retention-days: 5
+
+  macos-universal:
+    needs: [create-release]
+    if: needs.create-release.outputs.created == 'true'
+    # Intel for the same reason as macos-check.
+    runs-on: macos-26-intel
+    # Ceiling, not an estimate: slowest success 44m on Intel. See the note on `timeout-minutes` above.
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      actions: read  # run-artifact looks for artifacts
+    env:
+      PRINNY_VERSION: ${{ needs.create-release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: aarch64-apple-darwin
+
+      - name: Install tauri dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Bump version
+        run: node scripts/bump-version.mjs
+
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: src-tauri
+
+      - uses: ./.github/actions/frontend-dist
+        with:
+          config: config.json
+
+      - name: Compile
+        run: npm run tauri -- build --target aarch64-apple-darwin --no-bundle --config src-tauri/tauri.ci.json
+
+      - uses: ./.github/actions/run-artifact
+        with:
+          name: macos-x86_64-binary
+          job: macos-x86_64
+          path: x86_64
+
+      - name: Merge the architectures
+        run: |
+          set -euo pipefail
+          out=src-tauri/target/universal-apple-darwin/release
+          mkdir -p "$out"
+          lipo -create -output "$out/prinny" \
+            src-tauri/target/aarch64-apple-darwin/release/prinny x86_64/prinny
+          chmod +x "$out/prinny"
+          lipo "$out/prinny" -verify_arch arm64 x86_64
+          lipo -info "$out/prinny"
+
+      # Retried because macOS sometimes answers "Resource busy" while it makes
+      # the .dmg, which cost v4.11.328 after half an hour of compiling.
+      - name: Bundle
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NODE_OPTIONS: --max_old_space_size=4096
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          args: --target universal-apple-darwin --config src-tauri/tauri.ci.json
-          retryAttempts: 1
+        run: |
+          for attempt in 1 2 3; do
+            if npm run tauri -- bundle --target universal-apple-darwin --config src-tauri/tauri.ci.json; then
+              exit 0
+            fi
+            echo "::warning::bundling attempt $attempt failed"
+            sleep $((attempt * 15))
+          done
+          echo "::error::bundling failed after 3 attempts"
+          exit 1
 
       - name: Get version
         id: vars

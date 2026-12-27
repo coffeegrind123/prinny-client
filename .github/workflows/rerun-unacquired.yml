@@ -73,6 +73,7 @@ jobs:
               [.[].message
                 | if startswith("The job was not acquired by Runner") then "unacquired"
                   elif startswith("The hosted runner lost communication") then "lost"
+                  elif startswith("Waited for ") then "waited"
                   else empty end][0] // ""')
             case "$cause" in
               unacquired)
@@ -81,6 +82,11 @@ jobs:
               lost)
                 echo "$name lost its runner"
                 limit=$MAX_LOST_ATTEMPTS
+                ;;
+              waited)
+                # .github/actions/run-artifact: the job it waited for is in this
+                # list too, and decides.
+                echo "$name had nothing to go on with"
                 ;;
               *)
                 echo "$name failed on its own; leaving run $RUN_ID red"
