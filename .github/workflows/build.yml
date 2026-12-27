@@ -865,11 +865,12 @@ jobs:
       - name: Install tauri dependencies
         run: npm ci --ignore-scripts
 
-      - name: Bump version
-        run: node scripts/bump-version.mjs
-
       # Saved only by a job that succeeds, and an older entry still spares most
       # of the downloads that Maven Central rate-limits (below).
+      #
+      # Must stay above `Bump version`, which stamps the release into Cargo.lock:
+      # hashed after it, the key was new on every release, and ten 880 MB copies
+      # filled the repository's 10 GB of cache.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -877,6 +878,9 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-android-${{ hashFiles('src-tauri/gen/android/**/*.gradle.kts', 'src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties', 'src-tauri/gen/android/gradle.properties', 'src-tauri/Cargo.lock') }}
           restore-keys: gradle-android-
+
+      - name: Bump version
+        run: node scripts/bump-version.mjs
 
       # Retried because Gradle resolves the Kotlin toolchain from Maven Central
       # at configure time, and that regularly answers HTTP 429 Too Many
