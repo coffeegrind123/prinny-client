@@ -96,14 +96,15 @@ For prinny-client-only commits (e.g. workflow edits, CLAUDE.md), bullet them in 
 
 ## Cutting a release
 
-**Every push to `main` is automatically a release.** No manual tagging needed.
+**Every push to `main` is automatically a release**, unless it only touches docs or
+`scripts/live-test/` (`paths-ignore` in `build.yml`). No manual tagging needed.
 
 The `create-release` job in `build.yml` auto-bumps the patch version from the latest `v*` tag, creates the tag + GitHub release atomically via `gh release create --target`, and the full pipeline runs:
 
-1. `create-release` — auto-computes next version (e.g. `v4.11.11` → `v4.11.12`), runs `node scripts/release-notes.mjs` which extracts the latest dated section from `cinny/CHANGELOG.md` and appends a collapsed `<details>` block of the raw commit log for traceability; deletes old versioned releases, creates new release with tag
-2. All 4 platform builds run in parallel, upload to the release
+1. `create-release` — auto-computes next version (e.g. `v4.11.11` → `v4.11.12`), runs `node scripts/release-notes.mjs` which extracts the latest dated section from `cinny/CHANGELOG.md` and appends a collapsed `<details>` block of the raw commit log for traceability; creates a draft release. Old releases are kept
+2. The platform builds and `macos-check` run in parallel; the builds upload to the draft
 3. `archive` uploads a source zip
-4. `release-update` runs `scripts/release.mjs` to generate `release.json` on the `tauri` tag — this powers the in-app updater
+4. `release-update` publishes the draft once every required job has passed, then runs `scripts/release.mjs` to generate `release.json` on the `tauri` tag — this powers the in-app updater
 
 After the release CI completes, the `release.json` on the `tauri` tag will include the new version's platform entries, and desktop/Android clients will auto-detect the update.
 
@@ -286,8 +287,8 @@ cd src-tauri && cargo check --target x86_64-pc-windows-gnu
 `cargo check --target *-apple-darwin` dies in `cc-rs` regardless of the Rust
 side. Stubbing one offender just moves the failure to the next. Anything under
 `#[cfg(target_os = "macos")]` is therefore verified by the **`macos-check` job
-in build.yml**, which gates `create-release` — treat a red there as the real
-answer.
+in build.yml**, which `release-update` requires before it publishes — treat a
+red there as the real answer.
 
 **`cargo check` needs `cinny/dist` to exist** — `tauri::generate_context!`
 resolves `frontendDist` at compile time. If you haven't built the frontend, a
