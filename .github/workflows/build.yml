@@ -550,6 +550,11 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           args: --config src-tauri/tauri.ci.json
+          # Here and on the other platforms: what fails after a good compile is the
+          # bundling. macOS answers "Resource busy" while it makes the .dmg, and the
+          # tools the bundler downloads arrive without retries. The second attempt
+          # reuses everything already compiled.
+          retryAttempts: 1
 
       - name: Get version
         shell: pwsh
@@ -665,6 +670,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           args: --config src-tauri/tauri.ci.json
+          retryAttempts: 1
 
       - name: Get version
         shell: pwsh
@@ -773,6 +779,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           args: --config src-tauri/tauri.ci.json
+          retryAttempts: 1
 
       - name: Get version
         id: vars
@@ -846,6 +853,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           args: --target universal-apple-darwin --config src-tauri/tauri.ci.json
+          retryAttempts: 1
 
       - name: Get version
         id: vars
