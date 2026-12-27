@@ -188,11 +188,35 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      actions: read  # looks for a newer build
     outputs:
+      # Empty, so not 'true', when the build is superseded.
       created: ${{ steps.create.outputs.created }}
       tag: ${{ steps.version.outputs.tag }}
     steps:
+      # Builds queue, so when a newer one already waits, this one would spend its
+      # whole run on a release that is replaced as soon as it is out. Nothing has
+      # been drafted yet, so stopping here leaves nothing behind. A newer build
+      # that failed or was cancelled ships nothing, so it does not count. If
+      # GitHub cannot say, build.
+      - name: Stop if a newer build is waiting
+        id: newer
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            exit 0
+          fi
+          newer=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?branch=main&per_page=20" \
+            --jq "[.workflow_runs[] | select(.run_number > $GITHUB_RUN_NUMBER)
+                   | select(.status != \"completed\" or .conclusion == \"success\") | .id][0] // empty") || newer=
+          if [ -n "$newer" ]; then
+            echo "::notice::build $newer is newer and ships this commit too; not releasing"
+            echo "superseded=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.newer.outputs.superseded != 'true'
         with:
           fetch-depth: 0
           submodules: true  # need cinny/CHANGELOG.md for release notes
@@ -215,6 +239,7 @@ jobs:
       # reused rather than skipped — a draft never created its git tag, so there
       # is nothing to collide with. Published releases are never considered.
       - name: Reap abandoned draft releases
+        if: steps.newer.outputs.superseded != 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -246,6 +271,7 @@ jobs:
       # release, silently. Taking the max of both sources is what makes back-to-
       # back pushes land on distinct versions.
       - name: Compute version
+        if: steps.newer.outputs.superseded != 'true'
         id: version
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -299,6 +325,7 @@ jobs:
           fi
 
       - name: Generate release notes
+        if: steps.newer.outputs.superseded != 'true'
         id: notes
         run: |
           # Pulls the most-recent dated section out of cinny/CHANGELOG.md
@@ -320,6 +347,7 @@ jobs:
           cat release-notes.md
 
       - name: Create draft release
+        if: steps.newer.outputs.superseded != 'true'
         # Stays a draft until release-update publishes it after every
         # platform build has uploaded its artifacts. This way `/latest/
         # download/<file>` keeps resolving to the previous release for
