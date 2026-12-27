@@ -67,25 +67,45 @@ jobs:
             echo "::error::Refusing to bump: NEW_SHA is not a 40-hex SHA: '$NEW_SHA'"
             exit 1
           fi
-          OLD_SHA=$(git ls-tree HEAD -- cinny | awk '{print $3}')
-          OLD_SHORT="${OLD_SHA:0:8}"
-          if [ "$NEW_SHA" = "$OLD_SHA" ]; then
-            echo "Already at $NEW_SHORT — nothing to bump"
-            echo "bumped=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "Bumping cinny: $OLD_SHORT -> $NEW_SHORT"
-
-          # Update the submodule's gitlink without checking out the worktree.
-          # Mode 160000 is git's special marker for submodule entries.
-          git update-index --cacheinfo "160000,$NEW_SHA,cinny"
-
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git commit -m "Auto-bump cinny submodule to $NEW_SHORT [skip ci]"
-          git push origin main
-          echo "bumped=true" >> "$GITHUB_OUTPUT"
-          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+          # A bump by hand usually lands within seconds of this one. A rejected
+          # push starts over from the new main, where the pointer may already be
+          # current. If main moved cinny to something else, that is a person's
+          # newer choice, and this must not take it back.
+          start_sha=$(git ls-tree HEAD -- cinny | awk '{print $3}')
+          for attempt in 1 2 3 4 5; do
+            OLD_SHA=$(git ls-tree HEAD -- cinny | awk '{print $3}')
+            OLD_SHORT="${OLD_SHA:0:8}"
+            if [ "$NEW_SHA" = "$OLD_SHA" ]; then
+              echo "Already at $NEW_SHORT — nothing to bump"
+              echo "bumped=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if [ "$OLD_SHA" != "$start_sha" ]; then
+              echo "main moved cinny to $OLD_SHORT meanwhile; leaving it there"
+              echo "bumped=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "Bumping cinny: $OLD_SHORT -> $NEW_SHORT"
+
+            # Update the submodule's gitlink without checking out the worktree.
+            # Mode 160000 is git's special marker for submodule entries.
+            git update-index --cacheinfo "160000,$NEW_SHA,cinny"
+            git commit -m "Auto-bump cinny submodule to $NEW_SHORT [skip ci]"
+            if git push origin main; then
+              echo "bumped=true" >> "$GITHUB_OUTPUT"
+              echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::warning::push attempt $attempt failed; starting over from the current main"
+            sleep $((attempt * 3))
+            git fetch origin main
+            git reset -q --hard FETCH_HEAD
+          done
+          echo "::error::could not push the bump"
+          exit 1
 
       # The bump commit carries [skip ci] on purpose — a webapp change should
       # not fire every workflow in this repo on push — but that left nothing to
