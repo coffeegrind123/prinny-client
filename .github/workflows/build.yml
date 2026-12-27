@@ -892,7 +892,7 @@ jobs:
         run: |
           export NDK_HOME="$ANDROID_HOME/ndk/27.0.12077973"
           for attempt in 1 2 3 4; do
-            if CARGO_BUILD_JOBS=1 npx tauri android build; then
+            if npx tauri android build --apk; then
               exit 0
             fi
             if [ "$attempt" -lt 4 ]; then
