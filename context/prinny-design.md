@@ -59,6 +59,20 @@ a new theme needs only an entry and a green test.
 Presence is a shape as well as a colour (solid, bitten, ring), because some
 themes' green and orange are nearly the same.
 
+Amber (`MENTION_AMBER`) is behind a message that mentions or answers you, 8% as
+in Classic and 13% while hovered. Name colours are computed to read on it.
+
+## Taken over from Classic
+
+Since 27.12.2026, because they are how a chat is scanned: the amber row and its
+bar at the page's edge, the coloured bar on embeds, the rail's marker, the two
+lines around a day, the NEW tag, the box around a thread. The rows are where
+`MessageReplyHighlight`, `UrlPreview` and `SidebarItem` already draw them, so
+Prinny's rules only place them.
+
+`scoped()` takes one selector per argument. A list in one string is scoped in its
+first part only, and the rest reaches Classic.
+
 ## Where the markup differs from Classic
 
 Only where CSS cannot do it:
@@ -95,6 +109,20 @@ for a single picture. They share `useStageZoom` and `viewer.css.ts`.
 
 Menus and the emoji board become bottom sheets on phones in CSS alone, by
 overriding the position `PopOut` writes inline.
+
+## Embeds (both designs)
+
+`components/url-preview/`. `ExpandableText` cuts a card's text by `EMBED_TEXT`
+in `utils/clipText.ts` (140 characters, or 6 lines) and is for every card.
+`QuotedPostBox` draws the post another one quotes from a `QuotedPost`, which
+`vxQuotedPost` and `bskyQuotedPost` in `utils/socialEmbed.ts` make. Its media
+follows the post's own in the feed's order; the feed finds a picture by its place.
+
+## User cards (both designs)
+
+`useUserProfileClick(roomId)` opens the card for the `data-user-id` of whatever
+was clicked. An avatar that stands for a person uses it, unless the click already
+means something else: a row that opens a chat, an autocomplete entry, read receipts.
 
 ## Your profile card (both designs)
 
