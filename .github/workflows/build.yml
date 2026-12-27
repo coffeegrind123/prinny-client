@@ -5,6 +5,14 @@ on:
     branches: [main]
     tags:
       - 'v*'
+    # Every push here is a release, and these files reach no build. A push that
+    # also touches anything else still builds, as does every tag.
+    paths-ignore:
+      - 'context/**'
+      - 'scripts/live-test/**'
+      - CLAUDE.md
+      - README.md
+      - UPSTREAM_BACKPORT_LOG.md
   # Escape hatch: a run that got skipped or died partway can be re-driven
   # without inventing an empty commit just to trigger a release.
   workflow_dispatch:
