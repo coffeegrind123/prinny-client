@@ -542,22 +542,6 @@ jobs:
           Move-Item "src-tauri\target\release\bundle\nsis\Prinny_${{ env.TAURI_VERSION }}_x64-setup.nsis.zip" "src-tauri\target\release\bundle\nsis\Prinny_desktop-x86_64-setup.nsis.zip"
           Move-Item "src-tauri\target\release\bundle\nsis\Prinny_${{ env.TAURI_VERSION }}_x64-setup.nsis.zip.sig" "src-tauri\target\release\bundle\nsis\Prinny_desktop-x86_64-setup.nsis.zip.sig"
 
-      - name: Upload artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: prinny-windows-x86_64
-          # The `.../bundle/msi/Prinny_desktop-x86_64.msi` entry was removed
-          # here, not commented out: `path:` is a YAML block scalar, so a
-          # leading `#` is literal text, and @actions/glob parses these lines
-          # with minimatch's `nocomment: true` (internal-pattern.ts:129) — a
-          # "#"-prefixed line would be treated as a real (never-matching) glob
-          # pattern, not as a comment. See the note above `Rename artifacts`.
-          path: |
-            src-tauri/target/release/bundle/nsis/Prinny_desktop-x86_64-setup.exe
-            src-tauri/target/release/bundle/nsis/Prinny_desktop-x86_64-setup.nsis.zip
-            src-tauri/target/release/bundle/nsis/Prinny_desktop-x86_64-setup.nsis.zip.sig
-          if-no-files-found: error
-
       - name: Upload to release
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
         env:
@@ -570,8 +554,8 @@ jobs:
           # published on the first upload, which was the bug that left
           # `/latest/download/<file>` 404'ing for missing platforms.
           draft: true
-          # MSI entry removed rather than commented — same block-scalar reason
-          # as the upload-artifact step above.
+          # The MSI entry was removed, not commented out: `files:` is a YAML
+          # block scalar, so a leading `#` is literal text, not a comment.
           files: |
             src-tauri/target/release/bundle/nsis/Prinny_desktop-x86_64-setup.exe
             src-tauri/target/release/bundle/nsis/Prinny_desktop-x86_64-setup.nsis.zip
@@ -655,16 +639,6 @@ jobs:
           Move-Item "src-tauri\target\release\bundle\nsis\Prinny_${{ env.TAURI_VERSION }}_arm64-setup.exe" "src-tauri\target\release\bundle\nsis\Prinny_desktop-aarch64-setup.exe"
           Move-Item "src-tauri\target\release\bundle\nsis\Prinny_${{ env.TAURI_VERSION }}_arm64-setup.nsis.zip" "src-tauri\target\release\bundle\nsis\Prinny_desktop-aarch64-setup.nsis.zip"
           Move-Item "src-tauri\target\release\bundle\nsis\Prinny_${{ env.TAURI_VERSION }}_arm64-setup.nsis.zip.sig" "src-tauri\target\release\bundle\nsis\Prinny_desktop-aarch64-setup.nsis.zip.sig"
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: prinny-windows-aarch64
-          path: |
-            src-tauri/target/release/bundle/nsis/Prinny_desktop-aarch64-setup.exe
-            src-tauri/target/release/bundle/nsis/Prinny_desktop-aarch64-setup.nsis.zip
-            src-tauri/target/release/bundle/nsis/Prinny_desktop-aarch64-setup.nsis.zip.sig
-          if-no-files-found: error
 
       - name: Upload to release
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
@@ -768,17 +742,6 @@ jobs:
           mv "src-tauri/target/release/bundle/appimage/Prinny_${{ steps.vars.outputs.tag }}_amd64.AppImage.tar.gz" "src-tauri/target/release/bundle/appimage/Prinny_desktop-x86_64.AppImage.tar.gz"
           mv "src-tauri/target/release/bundle/appimage/Prinny_${{ steps.vars.outputs.tag }}_amd64.AppImage.tar.gz.sig" "src-tauri/target/release/bundle/appimage/Prinny_desktop-x86_64.AppImage.tar.gz.sig"
 
-      - name: Upload artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: prinny-linux-x86_64
-          path: |
-            src-tauri/target/release/bundle/deb/Prinny_desktop-x86_64.deb
-            src-tauri/target/release/bundle/appimage/Prinny_desktop-x86_64.AppImage
-            src-tauri/target/release/bundle/appimage/Prinny_desktop-x86_64.AppImage.tar.gz
-            src-tauri/target/release/bundle/appimage/Prinny_desktop-x86_64.AppImage.tar.gz.sig
-          if-no-files-found: error
-
       - name: Upload to release
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
         env:
@@ -848,16 +811,6 @@ jobs:
           mv "src-tauri/target/universal-apple-darwin/release/bundle/dmg/Prinny_${{ steps.vars.outputs.tag }}_universal.dmg" "src-tauri/target/universal-apple-darwin/release/bundle/dmg/Prinny_desktop-universal.dmg"
           mv "src-tauri/target/universal-apple-darwin/release/bundle/macos/Prinny.app.tar.gz" "src-tauri/target/universal-apple-darwin/release/bundle/macos/Prinny_desktop-universal.app.tar.gz"
           mv "src-tauri/target/universal-apple-darwin/release/bundle/macos/Prinny.app.tar.gz.sig" "src-tauri/target/universal-apple-darwin/release/bundle/macos/Prinny_desktop-universal.app.tar.gz.sig"
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: prinny-macos-universal
-          path: |
-            src-tauri/target/universal-apple-darwin/release/bundle/dmg/Prinny_desktop-universal.dmg
-            src-tauri/target/universal-apple-darwin/release/bundle/macos/Prinny_desktop-universal.app.tar.gz
-            src-tauri/target/universal-apple-darwin/release/bundle/macos/Prinny_desktop-universal.app.tar.gz.sig
-          if-no-files-found: error
 
       - name: Upload to release
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
@@ -998,15 +951,6 @@ jobs:
             src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose prinny-android-universal.apk | head -5
           sha256sum prinny-android-universal.apk > prinny-android-universal.apk.sha256
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: prinny-android-universal
-          path: |
-            prinny-android-universal.apk
-            prinny-android-universal.apk.sha256
-          if-no-files-found: error
 
       - name: Upload to release
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
