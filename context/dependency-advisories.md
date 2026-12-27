@@ -5,6 +5,15 @@ the evidence behind each one. The point of this file is that the next person to
 see the alert — or the next agent — does not have to re-derive the answer, and
 does not "fix" it by pinning something that breaks the build.
 
+## Currently ignored in CI
+
+| Advisory | Package | Severity | Why | Until |
+|---|---|---|---|---|
+| RUSTSEC-2026-0724 | `zbus 5.19.0` | medium, local denial of service | No fixed 5.x; three Tauri plugins and the keyring store require `^5`. The 6.x copy is on 6.9.0 (27.12.2026) | z-galaxy/zbus#2264 is released, or the plugins move to zbus 6 |
+
+The rest, with the reasoning for each, are beside the `cargo audit` step in
+`.github/workflows/build.yml`.
+
 ## Currently dismissed
 
 None. Both entries below were resolved on 12.12.2026 by moving to `tauri`
