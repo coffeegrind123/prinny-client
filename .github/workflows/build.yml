@@ -33,7 +33,7 @@ concurrency:
 #
 # The numbers are ceilings derived from measured durations across the last
 # twelve runs, not estimates, and every one has at least 2x headroom over the
-# slowest observed success (android 36m -> 75, windows and macOS 12m -> 30,
+# slowest observed success (android 36m -> 75, windows 28m -> 60, macOS 44m -> 90,
 # linux 14m -> 50 because it also has to hold its apt retry budget, everything
 # else <3m -> 15-20). They are deliberately loose: this is a
 # hang detector, not a performance budget, and a build that legitimately slows
@@ -445,8 +445,8 @@ jobs:
     needs: [create-release]
     if: needs.create-release.outputs.created == 'true'
     runs-on: windows-latest
-    # Ceiling, not an estimate: measured 12m. See the note on `timeout-minutes` above.
-    timeout-minutes: 30
+    # Ceiling, not an estimate: slowest success 28m. See the note on `timeout-minutes` above.
+    timeout-minutes: 60
     permissions:
       contents: write
     env:
@@ -803,8 +803,8 @@ jobs:
     if: needs.create-release.outputs.created == 'true'
     # Intel for the same reason as macos-check.
     runs-on: macos-26-intel
-    # Ceiling, not an estimate: measured 12m on arm64, and Intel is slower. See the note on `timeout-minutes` above.
-    timeout-minutes: 60
+    # Ceiling, not an estimate: slowest success 44m on Intel. See the note on `timeout-minutes` above.
+    timeout-minutes: 90
     permissions:
       contents: write
     env:
