@@ -578,23 +578,15 @@ jobs:
           Move-Item "src-tauri\target\release\bundle\nsis\Prinny_${{ env.TAURI_VERSION }}_x64-setup.nsis.zip.sig" "src-tauri\target\release\bundle\nsis\Prinny_desktop-x86_64-setup.nsis.zip.sig"
 
       - name: Upload to release
-        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ needs.create-release.outputs.tag }}
-          # Keep the release as a draft — release-update flips it to
-          # published once every platform job has uploaded. Without this,
-          # softprops defaults to draft=false and toggles the release to
-          # published on the first upload, which was the bug that left
-          # `/latest/download/<file>` 404'ing for missing platforms.
-          draft: true
-          # The MSI entry was removed, not commented out: `files:` is a YAML
-          # block scalar, so a leading `#` is literal text, not a comment.
-          files: |
-            src-tauri/target/release/bundle/nsis/Prinny_desktop-x86_64-setup.exe
-            src-tauri/target/release/bundle/nsis/Prinny_desktop-x86_64-setup.nsis.zip
-            src-tauri/target/release/bundle/nsis/Prinny_desktop-x86_64-setup.nsis.zip.sig
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.create-release.outputs.tag }}
+        run: |
+          bash scripts/upload-release.sh "$TAG" \
+            "src-tauri/target/release/bundle/nsis/Prinny_desktop-x86_64-setup.exe" \
+            "src-tauri/target/release/bundle/nsis/Prinny_desktop-x86_64-setup.nsis.zip" \
+            "src-tauri/target/release/bundle/nsis/Prinny_desktop-x86_64-setup.nsis.zip.sig"
 
   # ── Windows aarch64 ─────────────────────────────────────────────
   # Port of upstream cinny-desktop 4f2944a (#615). Same build as x86_64 on
@@ -685,21 +677,15 @@ jobs:
           Move-Item "src-tauri\target\release\bundle\nsis\Prinny_${{ env.TAURI_VERSION }}_arm64-setup.nsis.zip.sig" "src-tauri\target\release\bundle\nsis\Prinny_desktop-aarch64-setup.nsis.zip.sig"
 
       - name: Upload to release
-        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ needs.create-release.outputs.tag }}
-          # Keep the release as a draft — release-update flips it to
-          # published once every platform job has uploaded. Without this,
-          # softprops defaults to draft=false and toggles the release to
-          # published on the first upload, which was the bug that left
-          # `/latest/download/<file>` 404'ing for missing platforms.
-          draft: true
-          files: |
-            src-tauri/target/release/bundle/nsis/Prinny_desktop-aarch64-setup.exe
-            src-tauri/target/release/bundle/nsis/Prinny_desktop-aarch64-setup.nsis.zip
-            src-tauri/target/release/bundle/nsis/Prinny_desktop-aarch64-setup.nsis.zip.sig
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.create-release.outputs.tag }}
+        run: |
+          bash scripts/upload-release.sh "$TAG" \
+            "src-tauri/target/release/bundle/nsis/Prinny_desktop-aarch64-setup.exe" \
+            "src-tauri/target/release/bundle/nsis/Prinny_desktop-aarch64-setup.nsis.zip" \
+            "src-tauri/target/release/bundle/nsis/Prinny_desktop-aarch64-setup.nsis.zip.sig"
 
   # ── Linux x86_64 ────────────────────────────────────────────────
   linux-x86_64:
@@ -796,22 +782,16 @@ jobs:
           mv "src-tauri/target/release/bundle/appimage/Prinny_${{ steps.vars.outputs.tag }}_amd64.AppImage.tar.gz.sig" "src-tauri/target/release/bundle/appimage/Prinny_desktop-x86_64.AppImage.tar.gz.sig"
 
       - name: Upload to release
-        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ needs.create-release.outputs.tag }}
-          # Keep the release as a draft — release-update flips it to
-          # published once every platform job has uploaded. Without this,
-          # softprops defaults to draft=false and toggles the release to
-          # published on the first upload, which was the bug that left
-          # `/latest/download/<file>` 404'ing for missing platforms.
-          draft: true
-          files: |
-            src-tauri/target/release/bundle/deb/Prinny_desktop-x86_64.deb
-            src-tauri/target/release/bundle/appimage/Prinny_desktop-x86_64.AppImage
-            src-tauri/target/release/bundle/appimage/Prinny_desktop-x86_64.AppImage.tar.gz
-            src-tauri/target/release/bundle/appimage/Prinny_desktop-x86_64.AppImage.tar.gz.sig
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.create-release.outputs.tag }}
+        run: |
+          bash scripts/upload-release.sh "$TAG" \
+            "src-tauri/target/release/bundle/deb/Prinny_desktop-x86_64.deb" \
+            "src-tauri/target/release/bundle/appimage/Prinny_desktop-x86_64.AppImage" \
+            "src-tauri/target/release/bundle/appimage/Prinny_desktop-x86_64.AppImage.tar.gz" \
+            "src-tauri/target/release/bundle/appimage/Prinny_desktop-x86_64.AppImage.tar.gz.sig"
 
   # ── macOS universal ─────────────────────────────────────────────
   macos-universal:
@@ -874,21 +854,15 @@ jobs:
           mv "src-tauri/target/universal-apple-darwin/release/bundle/macos/Prinny.app.tar.gz.sig" "src-tauri/target/universal-apple-darwin/release/bundle/macos/Prinny_desktop-universal.app.tar.gz.sig"
 
       - name: Upload to release
-        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ needs.create-release.outputs.tag }}
-          # Keep the release as a draft — release-update flips it to
-          # published once every platform job has uploaded. Without this,
-          # softprops defaults to draft=false and toggles the release to
-          # published on the first upload, which was the bug that left
-          # `/latest/download/<file>` 404'ing for missing platforms.
-          draft: true
-          files: |
-            src-tauri/target/universal-apple-darwin/release/bundle/dmg/Prinny_desktop-universal.dmg
-            src-tauri/target/universal-apple-darwin/release/bundle/macos/Prinny_desktop-universal.app.tar.gz
-            src-tauri/target/universal-apple-darwin/release/bundle/macos/Prinny_desktop-universal.app.tar.gz.sig
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.create-release.outputs.tag }}
+        run: |
+          bash scripts/upload-release.sh "$TAG" \
+            "src-tauri/target/universal-apple-darwin/release/bundle/dmg/Prinny_desktop-universal.dmg" \
+            "src-tauri/target/universal-apple-darwin/release/bundle/macos/Prinny_desktop-universal.app.tar.gz" \
+            "src-tauri/target/universal-apple-darwin/release/bundle/macos/Prinny_desktop-universal.app.tar.gz.sig"
 
   # ── Android universal APK ───────────────────────────────────────
   android:
@@ -1025,20 +999,14 @@ jobs:
           sha256sum prinny-android-universal.apk > prinny-android-universal.apk.sha256
 
       - name: Upload to release
-        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ needs.create-release.outputs.tag }}
-          # Keep the release as a draft — release-update flips it to
-          # published once every platform job has uploaded. Without this,
-          # softprops defaults to draft=false and toggles the release to
-          # published on the first upload, which was the bug that left
-          # `/latest/download/<file>` 404'ing for missing platforms.
-          draft: true
-          files: |
-            prinny-android-universal.apk
-            prinny-android-universal.apk.sha256
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.create-release.outputs.tag }}
+        run: |
+          bash scripts/upload-release.sh "$TAG" \
+            "prinny-android-universal.apk" \
+            "prinny-android-universal.apk.sha256"
 
   # ── Web client dist zip ─────────────────────────────────────────
   # Self-hosters who don't want to track `coffeegrind123/prinny:webapp-release`
@@ -1109,13 +1077,14 @@ jobs:
           sha256sum prinny-webapp.zip > prinny-webapp.zip.sha256
           cat prinny-webapp.zip.sha256
       - name: Upload to release
-        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
-        with:
-          tag_name: ${{ needs.create-release.outputs.tag }}
-          draft: true
-          files: |
-            prinny-webapp.zip
-            prinny-webapp.zip.sha256
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.create-release.outputs.tag }}
+        run: |
+          bash scripts/upload-release.sh "$TAG" \
+            "prinny-webapp.zip" \
+            "prinny-webapp.zip.sha256"
 
   # ── Source archive ──────────────────────────────────────────────
   archive:
@@ -1143,12 +1112,13 @@ jobs:
           zip ${{ github.event.repository.name }}/${{ github.event.repository.name }}-${{ needs.create-release.outputs.tag }}.zip ${{ github.event.repository.name }} -r \
             -x '*/.git/*' '*/.git'
       - name: Upload to release
-        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
-        with:
-          tag_name: ${{ needs.create-release.outputs.tag }}
-          draft: true
-          files: |
-            ${{ github.event.repository.name }}-${{ needs.create-release.outputs.tag }}.zip
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.create-release.outputs.tag }}
+        run: |
+          bash scripts/upload-release.sh "$TAG" \
+            "${{ github.event.repository.name }}-$TAG.zip"
 
   # ── Release update metadata ─────────────────────────────────────
   release-update:
