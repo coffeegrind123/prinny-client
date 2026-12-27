@@ -118,6 +118,18 @@ in `utils/clipText.ts` (140 characters, or 6 lines) and is for every card.
 `vxQuotedPost` and `bskyQuotedPost` in `utils/socialEmbed.ts` make. Its media
 follows the post's own in the feed's order; the feed finds a picture by its place.
 
+`PostContent` puts the author's picture beside a post that is only text, and
+`PostStats` draws the counts. `bskyEmbedImages` is the one reader of Bluesky's
+picture embeds (`images#view`, `gallery#view`).
+
+## Emoji board (both designs)
+
+`components/emoji-board/`. `plugins/emojiSupport.ts` leaves out what the emoji font
+cannot draw. It has to measure the font in use (Twemoji, or the system's with that
+setting off), loaded, and compares pixels where the font's empty box is as wide as
+an emoji. GIF and Mashup bring their own search field, `PickerToolbar`, which each
+design puts where the Emoji tab has its own.
+
 ## User cards (both designs)
 
 `useUserProfileClick(roomId)` opens the card for the `data-user-id` of whatever
