@@ -506,13 +506,6 @@ jobs:
       # `git describe` can't see this tag yet — `gh release create
       # --draft` defers the actual git tag creation until publish.
       PRINNY_VERSION: ${{ needs.create-release.outputs.tag }}
-      # Pinned NSIS artifacts, kept beside PRINNY_VERSION so the cache key
-      # and the priming script below cannot drift apart. These are
-      # tauri-bundler's own constants for @tauri-apps/cli 2.7.1.
-      NSIS_URL: https://github.com/tauri-apps/binary-releases/releases/download/nsis-3/nsis-3.zip
-      NSIS_SHA1: 057e83c7d82462ec394af76c87d06733605543d4
-      NSIS_TAURI_UTILS_URL: https://github.com/tauri-apps/nsis-tauri-utils/releases/download/nsis_tauri_utils-v0.5.1/nsis_tauri_utils.dll
-      NSIS_TAURI_UTILS_SHA1: B053B2E5FDB97257954C8F935D80964F056520AE
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -543,11 +536,6 @@ jobs:
       # download can flake: see .github/actions/prime-nsis/action.yml.
       - name: Prime NSIS toolset
         uses: ./.github/actions/prime-nsis
-        with:
-          nsis-url: ${{ env.NSIS_URL }}
-          nsis-sha1: ${{ env.NSIS_SHA1 }}
-          nsis-tauri-utils-url: ${{ env.NSIS_TAURI_UTILS_URL }}
-          nsis-tauri-utils-sha1: ${{ env.NSIS_TAURI_UTILS_SHA1 }}
 
       - uses: ./.github/actions/frontend-dist
         with:
@@ -637,13 +625,6 @@ jobs:
       # `git describe` can't see this tag yet — `gh release create
       # --draft` defers the actual git tag creation until publish.
       PRINNY_VERSION: ${{ needs.create-release.outputs.tag }}
-      # Pinned NSIS artifacts, kept beside PRINNY_VERSION so the cache key
-      # and the priming script below cannot drift apart. These are
-      # tauri-bundler's own constants for @tauri-apps/cli 2.7.1.
-      NSIS_URL: https://github.com/tauri-apps/binary-releases/releases/download/nsis-3/nsis-3.zip
-      NSIS_SHA1: 057e83c7d82462ec394af76c87d06733605543d4
-      NSIS_TAURI_UTILS_URL: https://github.com/tauri-apps/nsis-tauri-utils/releases/download/nsis_tauri_utils-v0.5.1/nsis_tauri_utils.dll
-      NSIS_TAURI_UTILS_SHA1: B053B2E5FDB97257954C8F935D80964F056520AE
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -670,11 +651,6 @@ jobs:
       # download can flake: see .github/actions/prime-nsis/action.yml.
       - name: Prime NSIS toolset
         uses: ./.github/actions/prime-nsis
-        with:
-          nsis-url: ${{ env.NSIS_URL }}
-          nsis-sha1: ${{ env.NSIS_SHA1 }}
-          nsis-tauri-utils-url: ${{ env.NSIS_TAURI_UTILS_URL }}
-          nsis-tauri-utils-sha1: ${{ env.NSIS_TAURI_UTILS_SHA1 }}
 
       - uses: ./.github/actions/frontend-dist
         with:
