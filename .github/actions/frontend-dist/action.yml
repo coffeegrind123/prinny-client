@@ -1,0 +1,65 @@
+# The frontend is the same on every platform: nothing in its build looks at the
+# target. `webapp-zip` builds it once, and each platform job collects it here
+# just before compiling, instead of repeating npm ci and vite build.
+#
+# It is waited for here rather than through `needs:`, so toolchains and caches
+# are set up in the meantime and no job starts later for it. The job must pass
+# `--config src-tauri/tauri.ci.json`, or Tauri builds the frontend again.
+name: Collect the built frontend
+description: Wait for webapp-zip's build of the frontend and put it in cinny/dist.
+inputs:
+  config:
+    description: >-
+      Runtime config.json to ship instead of cinny's own, relative to the
+      repository. Empty keeps cinny's.
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Wait for the frontend
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RUN: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        # A new call widget can take webapp-zip 45 minutes to get.
+        WAIT_SECONDS: 3000
+      run: |
+        set -euo pipefail
+        deadline=$((SECONDS + WAIT_SECONDS))
+        while :; do
+          # An API error is not an answer: ask again until the deadline.
+          found=$(gh api "$RUN/artifacts?name=frontend-dist" --jq '.total_count' || echo 0)
+          if [ "$found" -gt 0 ]; then
+            exit 0
+          fi
+          ended=$(gh api "$RUN/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name == "webapp-zip") | .conclusion // empty' || true)
+          case "$ended" in
+            failure|cancelled|timed_out|skipped)
+              echo "::error::webapp-zip ended as '$ended', so there is no frontend to package"
+              exit 1
+              ;;
+          esac
+          if [ "$SECONDS" -ge "$deadline" ]; then
+            echo "::error::no frontend after ${WAIT_SECONDS}s"
+            exit 1
+          fi
+          sleep 5
+        done
+
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: frontend-dist
+        path: cinny/dist
+
+    - name: Check it and set its config
+      shell: bash
+      env:
+        CONFIG: ${{ inputs.config }}
+      run: |
+        set -euo pipefail
+        test -s cinny/dist/index.html
+        if [ -n "$CONFIG" ]; then
+          cp "$CONFIG" cinny/dist/config.json
+        fi
+        test -s cinny/dist/config.json

@@ -1,0 +1,5 @@
+{
+  "build": {
+    "beforeBuildCommand": "node scripts/check-secrets-perms.mjs && node scripts/bump-version.mjs && node scripts/rename-prinny.mjs"
+  }
+}

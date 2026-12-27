@@ -471,6 +471,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: write
+      actions: read  # frontend-dist looks for the artifact
     env:
       # Canonical release tag, passed through to bump-version.mjs so
       # the build stamps the SAME version create-release just decided.
@@ -496,8 +497,6 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
-      - name: Install cinny dependencies
-        run: cd cinny && npm ci --ignore-scripts
       - name: Install tauri dependencies
         run: npm ci --ignore-scripts
 
@@ -522,6 +521,10 @@ jobs:
           nsis-tauri-utils-url: ${{ env.NSIS_TAURI_UTILS_URL }}
           nsis-tauri-utils-sha1: ${{ env.NSIS_TAURI_UTILS_SHA1 }}
 
+      - uses: ./.github/actions/frontend-dist
+        with:
+          config: config.json
+
       - name: Build with Tauri
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
         env:
@@ -530,7 +533,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          args: --config '{"bundle":{"createUpdaterArtifacts":"v1Compatible"}}'
+          args: --config src-tauri/tauri.ci.json
 
       - name: Get version
         shell: pwsh
@@ -607,6 +610,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: write
+      actions: read  # frontend-dist looks for the artifact
     env:
       # Canonical release tag, passed through to bump-version.mjs so
       # the build stamps the SAME version create-release just decided.
@@ -632,8 +636,6 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
-      - name: Install cinny dependencies
-        run: cd cinny && npm ci --ignore-scripts
       - name: Install tauri dependencies
         run: npm ci --ignore-scripts
 
@@ -654,6 +656,10 @@ jobs:
           nsis-tauri-utils-url: ${{ env.NSIS_TAURI_UTILS_URL }}
           nsis-tauri-utils-sha1: ${{ env.NSIS_TAURI_UTILS_SHA1 }}
 
+      - uses: ./.github/actions/frontend-dist
+        with:
+          config: config.json
+
       - name: Build with Tauri
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
         env:
@@ -662,7 +668,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          args: --config '{"bundle":{"createUpdaterArtifacts":"v1Compatible"}}'
+          args: --config src-tauri/tauri.ci.json
 
       - name: Get version
         shell: pwsh
@@ -707,6 +713,7 @@ jobs:
     timeout-minutes: 50
     permissions:
       contents: write
+      actions: read  # frontend-dist looks for the artifact
     env:
       PRINNY_VERSION: ${{ needs.create-release.outputs.tag }}
     steps:
@@ -753,8 +760,6 @@ jobs:
           done
           echo "::error::apt failed after 3 attempts — see the warnings above for which call stalled"
           exit 1
-      - name: Install cinny dependencies
-        run: cd cinny && npm ci --ignore-scripts
       - name: Install tauri dependencies
         run: npm ci --ignore-scripts
 
@@ -765,6 +770,10 @@ jobs:
         with:
           workspaces: src-tauri
 
+      - uses: ./.github/actions/frontend-dist
+        with:
+          config: config.json
+
       - name: Build with Tauri
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
         env:
@@ -773,7 +782,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          args: --config '{"bundle":{"createUpdaterArtifacts":"v1Compatible"}}'
+          args: --config src-tauri/tauri.ci.json
 
       - name: Get version
         id: vars
@@ -814,6 +823,7 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: write
+      actions: read  # frontend-dist looks for the artifact
     env:
       PRINNY_VERSION: ${{ needs.create-release.outputs.tag }}
     steps:
@@ -829,8 +839,6 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: aarch64-apple-darwin,x86_64-apple-darwin
 
-      - name: Install cinny dependencies
-        run: cd cinny && npm ci --ignore-scripts
       - name: Install tauri dependencies
         run: npm ci --ignore-scripts
 
@@ -841,6 +849,10 @@ jobs:
         with:
           workspaces: src-tauri
 
+      - uses: ./.github/actions/frontend-dist
+        with:
+          config: config.json
+
       - name: Build with Tauri
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
         env:
@@ -849,7 +861,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          args: --target universal-apple-darwin --config '{"bundle":{"createUpdaterArtifacts":"v1Compatible"}}'
+          args: --target universal-apple-darwin --config src-tauri/tauri.ci.json
 
       - name: Get version
         id: vars
@@ -887,6 +899,7 @@ jobs:
     timeout-minutes: 75
     permissions:
       contents: write
+      actions: read  # frontend-dist looks for the artifact
     env:
       PRINNY_VERSION: ${{ needs.create-release.outputs.tag }}
     steps:
@@ -910,8 +923,6 @@ jobs:
         with:
           packages: platforms;android-36 build-tools;35.0.0 ndk;27.0.12077973
 
-      - name: Install cinny dependencies
-        run: cd cinny && npm ci --ignore-scripts
       - name: Install tauri dependencies
         run: npm ci --ignore-scripts
 
@@ -936,6 +947,9 @@ jobs:
         with:
           workspaces: src-tauri
 
+      # No `config`: Android has always shipped cinny's own config.json.
+      - uses: ./.github/actions/frontend-dist
+
       # Retried because Gradle resolves the Kotlin toolchain from Maven Central
       # at configure time, and that regularly answers HTTP 429 Too Many
       # Requests on shared runners — a red build with nothing wrong in it. Only
@@ -946,7 +960,7 @@ jobs:
         run: |
           export NDK_HOME="$ANDROID_HOME/ndk/27.0.12077973"
           for attempt in 1 2 3 4; do
-            if npx tauri android build --apk; then
+            if npx tauri android build --apk --config src-tauri/tauri.ci.json; then
               exit 0
             fi
             if [ "$attempt" -lt 4 ]; then
@@ -1036,8 +1050,9 @@ jobs:
     needs: [create-release]
     if: needs.create-release.outputs.created == 'true'
     runs-on: ubuntu-latest
-    # Ceiling, not an estimate: measured 1m. See the note on `timeout-minutes` above.
-    timeout-minutes: 15
+    # Measured 1m, but `npm run build` waits up to 45m for a call widget that is
+    # still being built, and every platform job waits for this one.
+    timeout-minutes: 60
     permissions:
       contents: write
     steps:
@@ -1065,6 +1080,19 @@ jobs:
           npm ci --ignore-scripts
           node scripts/rebrand.mjs
           npm run build
+      # For the platform jobs: see .github/actions/frontend-dist. `overwrite`
+      # because a re-run of this job finds its earlier upload. Kept for days
+      # because a build that waits for a Mac is re-run for hours.
+      - name: Share the frontend
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: frontend-dist
+          path: cinny/dist
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 1
+          retention-days: 5
+
       - name: Zip dist
         # Stable filename — the release tag carries the version, matching
         # every other platform asset (.dmg/.exe/.AppImage/.deb).
