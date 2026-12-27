@@ -504,6 +504,14 @@ jobs:
       - name: Bump version
         run: node scripts/bump-version.mjs
 
+      # Compiled dependencies, one cache per job. Our own crate is never in it and
+      # is always rebuilt. The stamped version does not change the key; Cargo.lock,
+      # the compiler and CARGO_*/RUST* variables do. For a build from nothing, set
+      # `prefix-key` or delete the caches.
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: src-tauri
+
       # NSIS toolset, fetched with retries before tauri-bundler's one-shot
       # download can flake: see .github/actions/prime-nsis/action.yml.
       - name: Prime NSIS toolset
@@ -632,6 +640,10 @@ jobs:
       - name: Bump version
         run: node scripts/bump-version.mjs
 
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: src-tauri
+
       # NSIS toolset, fetched with retries before tauri-bundler's one-shot
       # download can flake: see .github/actions/prime-nsis/action.yml.
       - name: Prime NSIS toolset
@@ -749,6 +761,10 @@ jobs:
       - name: Bump version
         run: node scripts/bump-version.mjs
 
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: src-tauri
+
       - name: Build with Tauri
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
         env:
@@ -820,6 +836,10 @@ jobs:
 
       - name: Bump version
         run: node scripts/bump-version.mjs
+
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: src-tauri
 
       - name: Build with Tauri
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
@@ -911,6 +931,10 @@ jobs:
 
       - name: Bump version
         run: node scripts/bump-version.mjs
+
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: src-tauri
 
       # Retried because Gradle resolves the Kotlin toolchain from Maven Central
       # at configure time, and that regularly answers HTTP 429 Too Many
