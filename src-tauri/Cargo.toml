@@ -114,4 +114,14 @@ tauri-winrt-notification = "0.7"
 
 [lib]
 name = "app_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# cdylib is what Android loads; rlib is what the desktop binary links. An iOS
+# build would also need staticlib.
+crate-type = ["cdylib", "rlib"]
+
+# Tauri compresses the whole frontend with brotli while compiling this crate, once
+# per target, in a proc macro. Those are built unoptimized even for a release.
+[profile.release.package.brotli]
+opt-level = 3
+
+[profile.release.package.tauri-codegen]
+opt-level = 3
