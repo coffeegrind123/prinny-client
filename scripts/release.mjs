@@ -55,6 +55,22 @@ async function getAssetSign(url, attempts = 6) {
   );
 }
 
+const FEED_NAME = 'release.json';
+const PENDING_FEED_NAME = 'release.pending.json';
+const RETRY_DELAY_MS = Number(process.env.RETRY_DELAY_MS ?? 5000);
+
+async function withRetries(what, action, attempts = 5) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await action();
+    } catch (err) {
+      if (attempt >= attempts) throw err;
+      console.log(`${what} failed (attempt ${attempt}/${attempts}): ${err.message}`);
+      await sleep(attempt * RETRY_DELAY_MS);
+    }
+  }
+}
+
 async function createTauriRelease() {
   if (process.env.GITHUB_TOKEN === undefined) {
     throw new Error("GITHUB_TOKEN is not found!");
@@ -67,11 +83,16 @@ async function createTauriRelease() {
     repo: context.repo.repo,
   };
 
-  const tagsResult = await repos.listTags({ ...repoMetaData, per_page: 10, page: 1 });
-  const latestTag = tagsResult.data.find((tag) => tag.name.startsWith("v"));
-  console.log(latestTag);
+  // CI names the release it just published. Asked seconds later, the tag list
+  // can still end at the previous one, whose version the feed would then offer.
+  let version = process.env.TAG;
+  if (!version) {
+    const tagsResult = await repos.listTags({ ...repoMetaData, per_page: 10, page: 1 });
+    version = tagsResult.data.find((tag) => tag.name.startsWith("v")).name;
+  }
+  console.log(`Updater feed for ${version}`);
 
-  const latestRelease = await repos.getReleaseByTag({ ...repoMetaData, tag: latestTag.name });
+  const latestRelease = await repos.getReleaseByTag({ ...repoMetaData, tag: version });
   const latestAssets = latestRelease.data.assets;
 
   // Signed updater artifacts: Windows x86_64 and aarch64 (.nsis.zip), Linux
@@ -123,7 +144,7 @@ async function createTauriRelease() {
     // Android: universal APK
     if (/prinny-android-universal\.apk$/.test(name)) {
       android.url = browser_download_url;
-      android.version = latestTag.name;
+      android.version = version;
     }
     if (/prinny-android-universal\.apk\.sha256$/.test(name)) {
       const sha256Text = await getAssetSign(browser_download_url);
@@ -146,8 +167,8 @@ async function createTauriRelease() {
   }
 
   const releaseData = {
-    version: latestTag.name,
-    notes: `https://github.com/${repoMetaData.owner}/${repoMetaData.repo}/releases/tag/${latestTag.name}`,
+    version,
+    notes: `https://github.com/${repoMetaData.owner}/${repoMetaData.repo}/releases/tag/${version}`,
     pub_date: new Date().toISOString(),
     platforms: {},
   };
@@ -243,17 +264,38 @@ async function createTauriRelease() {
     }
   }
 
-  const prevReleaseAsset = tauriRelease.assets.find((asset) => asset.name === 'release.json');
-  if (prevReleaseAsset) {
-    await repos.deleteReleaseAsset({ ...repoMetaData, asset_id: prevReleaseAsset.id });
-  }
-
   console.log(releaseData);
-  await repos.uploadReleaseAsset({
-    ...repoMetaData,
-    release_id: tauriRelease.id,
-    name: 'release.json',
-    data: JSON.stringify(releaseData, null, 2),
+
+  // This file is the only place installed clients look for an update, so it is
+  // never deleted before its replacement is on GitHub. The new one goes up under
+  // another name; only then do two short calls swap them. Every attempt starts
+  // from what is really there, since a failed call may have worked after all.
+  await withRetries('Replacing release.json', async () => {
+    const assets = await repos.listReleaseAssets({
+      ...repoMetaData,
+      release_id: tauriRelease.id,
+      per_page: 100,
+    });
+    const find = (name) => assets.data.find((asset) => asset.name === name);
+
+    const leftover = find(PENDING_FEED_NAME);
+    if (leftover) {
+      await repos.deleteReleaseAsset({ ...repoMetaData, asset_id: leftover.id });
+    }
+    const uploaded = await repos.uploadReleaseAsset({
+      ...repoMetaData,
+      release_id: tauriRelease.id,
+      name: PENDING_FEED_NAME,
+      data: JSON.stringify(releaseData, null, 2),
+    });
+
+    const previous = find(FEED_NAME);
+    if (previous) {
+      await repos.deleteReleaseAsset({ ...repoMetaData, asset_id: previous.id });
+    }
+    await withRetries('Renaming the new release.json', () =>
+      repos.updateReleaseAsset({ ...repoMetaData, asset_id: uploaded.data.id, name: FEED_NAME })
+    );
   });
 }
 createTauriRelease();

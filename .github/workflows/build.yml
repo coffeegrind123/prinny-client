@@ -1184,6 +1184,7 @@ jobs:
         run: npm run release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.create-release.outputs.tag }}
       - name: Purge old workflow runs
         # Retention raised 20 -> 200. Twenty completed runs is a few days of
         # pushes; run logs are the audit trail (who triggered a build, which
