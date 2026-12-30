@@ -413,49 +413,8 @@ jobs:
 
       # Rust deps via RustSec — also a real gate, so a failed install must fail
       # the step. RustSec's own binary: compiling it took 2.5 minutes a run.
-      #
-      # Five advisories are ignored, individually and with reasons, rather than
-      # lowering the gate (see the npm note above — same rule).
-      #
-      # RUSTSEC-2026-0194 (quadratic duplicate-attribute check) and
-      # RUSTSEC-2026-0195 (unbounded namespace-declaration allocation in
-      # `NsReader`) are both quick-xml DoS advisories fixed in 0.41.0. Two
-      # versions remain in the tree and NEITHER can be updated from here:
-      #   * 0.38.4 <- plist 1.8.0 <- tauri 2.10.3 itself (`quick-xml = "^0.38"`)
-      #   * 0.37.5 <- tauri-winrt-notification 0.7.2   (`quick-xml = "^0.37"`)
-      # `cargo update --precise 0.41.0` fails on both requirements.
-      #
-      # Checked for reachability rather than assumed:
-      #   * tauri-winrt-notification uses ONLY `quick_xml::escape::escape`
-      #     (9 call sites, no reader at all) to build Windows toast XML.
-      #   * plist reads XML with `quick_xml::Reader`, not `NsReader`, and the
-      #     only thing tauri parses with it is our own bundle's Info.plist —
-      #     not remote input.
-      # Neither advisory is reachable with attacker-controlled input here.
-      #
-      # REMOVE THESE IGNORES when tauri bumps plist, or plist/
-      # tauri-winrt-notification move to quick-xml 0.41 — re-run without them
-      # first and only re-add what still fires.
-      #
-      # RUSTSEC-2026-0367 (SUID/SGID bits preserved on extract),
-      # RUSTSEC-2026-0368 (`extract` creates symlinks escaping the destination)
-      # and RUSTSEC-2026-0369 (permissions applied through symlinks) are zip
-      # advisories fixed only in 9.0.0, with no 4.x backport. zip 4.6.1 comes
-      # from tauri-plugin-updater, and every release up to 2.14.0 requires
-      # `zip = "^4"`. The plugin's `zip` feature can't be dropped either: it
-      # also gates tar/flate2, and `createUpdaterArtifacts: "v1Compatible"`
-      # ships .nsis.zip / .AppImage.tar.gz / .app.tar.gz updates.
-      #
-      # Checked for reachability rather than assumed:
-      #   * The only caller is `extract_zip`, `cfg(target_os = "windows")` —
-      #     there are no SUID/SGID bits to preserve there (0367).
-      #   * Its bytes come only from `DownloadedBytes`, which `download`
-      #     creates after `verify_signature` against the minisign pubkey in
-      #     tauri.conf.json. A zip that reaches `extract` was signed with our
-      #     release key, and that key can already ship an arbitrary installer
-      #     that the updater runs, so 0368/0369 grant an attacker nothing.
-      #
-      # REMOVE THESE IGNORES when tauri-plugin-updater moves to zip >= 9.
+      # An advisory with no upgrade gets its own `--ignore` and the reason here,
+      # never a lower gate (see the npm note above).
       - name: cargo audit (gate)
         env:
           AUDIT_VERSION: 0.23.0
@@ -467,12 +426,7 @@ jobs:
             "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v$AUDIT_VERSION/$name.tgz"
           echo "$AUDIT_SHA256  $RUNNER_TEMP/audit.tgz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/audit.tgz" -C "$RUNNER_TEMP"
-          "$RUNNER_TEMP/$name/cargo-audit" audit --file src-tauri/Cargo.lock \
-            --ignore RUSTSEC-2026-0194 \
-            --ignore RUSTSEC-2026-0195 \
-            --ignore RUSTSEC-2026-0367 \
-            --ignore RUSTSEC-2026-0368 \
-            --ignore RUSTSEC-2026-0369
+          "$RUNNER_TEMP/$name/cargo-audit" audit --file src-tauri/Cargo.lock
 
   # ── Windows x86_64 ──────────────────────────────────────────────
   windows-x86_64:

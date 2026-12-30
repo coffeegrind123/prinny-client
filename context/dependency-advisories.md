@@ -7,8 +7,8 @@ does not "fix" it by pinning something that breaks the build.
 
 ## Currently ignored in CI
 
-Listed with the reasoning for each beside the `cargo audit` step in
-`.github/workflows/build.yml`.
+None since 30.12.2026. An exception goes beside the `cargo audit` step in
+`.github/workflows/build.yml`, with its reasoning and what ends it.
 
 ## Currently dismissed
 
@@ -34,6 +34,8 @@ minor as the Rust crates, or the Tauri CLI refuses to build.
 | #3 | `rand 0.7.3` (GHSA-cq8v-f236-94qc) | low | dismissed, build-time only | gone from the graph (only `rand 0.10` remains) |
 | #1 | `glib 0.18.5` (GHSA-wrw7-89jp-8q8g) | medium | dismissed, no patched 0.18.x | `glib 0.22.11` via tauri 2.13 |
 | RUSTSEC-2026-0724 | `zbus 5.19.0` | medium | ignored in CI, no fixed 5.x | `zbus 5.19.2` (30.12.2026) |
+| RUSTSEC-2026-0194, -0195 | `quick-xml` 0.37, 0.38 | — | ignored in CI, pinned by plist and tauri-winrt-notification | `quick-xml 0.42` |
+| RUSTSEC-2026-0367, -0368, -0369 | `zip 4.6.1` | — | ignored in CI, pinned by tauri-plugin-updater | `zip 9.9` |
 
 ### `rand 0.7.3` — build-time only, not in any binary
 
