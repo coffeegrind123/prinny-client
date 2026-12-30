@@ -7,11 +7,7 @@ does not "fix" it by pinning something that breaks the build.
 
 ## Currently ignored in CI
 
-| Advisory | Package | Severity | Why | Until |
-|---|---|---|---|---|
-| RUSTSEC-2026-0724 | `zbus 5.19.0` | medium, local denial of service | No fixed 5.x; three Tauri plugins and the keyring store require `^5`. The 6.x copy is on 6.9.0 (27.12.2026) | z-galaxy/zbus#2264 is released, or the plugins move to zbus 6 |
-
-The rest, with the reasoning for each, are beside the `cargo audit` step in
+Listed with the reasoning for each beside the `cargo audit` step in
 `.github/workflows/build.yml`.
 
 ## Currently dismissed
@@ -37,6 +33,7 @@ minor as the Rust crates, or the Tauri CLI refuses to build.
 |---|---|---|---|---|
 | #3 | `rand 0.7.3` (GHSA-cq8v-f236-94qc) | low | dismissed, build-time only | gone from the graph (only `rand 0.10` remains) |
 | #1 | `glib 0.18.5` (GHSA-wrw7-89jp-8q8g) | medium | dismissed, no patched 0.18.x | `glib 0.22.11` via tauri 2.13 |
+| RUSTSEC-2026-0724 | `zbus 5.19.0` | medium | ignored in CI, no fixed 5.x | `zbus 5.19.2` (30.12.2026) |
 
 ### `rand 0.7.3` — build-time only, not in any binary
 

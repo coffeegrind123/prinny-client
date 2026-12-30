@@ -414,7 +414,7 @@ jobs:
       # Rust deps via RustSec — also a real gate, so a failed install must fail
       # the step. RustSec's own binary: compiling it took 2.5 minutes a run.
       #
-      # Six advisories are ignored, individually and with reasons, rather than
+      # Five advisories are ignored, individually and with reasons, rather than
       # lowering the gate (see the npm note above — same rule).
       #
       # RUSTSEC-2026-0194 (quadratic duplicate-attribute check) and
@@ -456,21 +456,6 @@ jobs:
       #     that the updater runs, so 0368/0369 grant an attacker nothing.
       #
       # REMOVE THESE IGNORES when tauri-plugin-updater moves to zip >= 9.
-      #
-      # RUSTSEC-2026-0724 (zbus stops reading from D-Bus at a header field it
-      # doesn't know) is fixed only in 6.9.0. notify-rust's zbus 6 is there, but
-      # tauri-plugin-notification, -opener, -single-instance and
-      # zbus-secret-service-keyring-store 1.x all require `zbus = "^5"`, and
-      # 5.19.0 is the last 5.x.
-      #
-      # Linux only, and what it costs is availability: a program that already
-      # runs as the same user on the session bus can stop Prinny's
-      # notifications, link opening and keyring lookups until a restart. Such a
-      # program can also just end Prinny. Nothing is read or written by it.
-      #
-      # REMOVE THIS IGNORE when a fixed 5.x is out (z-galaxy/zbus#2264) and
-      # `cargo update -p zbus@5.19.0` takes it, or the plugins move to zbus 6.
-      # Until then it also hides a 6.x below 6.9.0.
       - name: cargo audit (gate)
         env:
           AUDIT_VERSION: 0.23.0
@@ -487,8 +472,7 @@ jobs:
             --ignore RUSTSEC-2026-0195 \
             --ignore RUSTSEC-2026-0367 \
             --ignore RUSTSEC-2026-0368 \
-            --ignore RUSTSEC-2026-0369 \
-            --ignore RUSTSEC-2026-0724
+            --ignore RUSTSEC-2026-0369
 
   # ── Windows x86_64 ──────────────────────────────────────────────
   windows-x86_64:
